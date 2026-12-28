@@ -434,6 +434,27 @@ def validate_application(
     """
     active_rules = _coerce_rules(rules)
     timestamp_utc = _format_utc_timestamp(evaluated_at)
+    reasons = []
+    status = "Approved"
+
+    # 1. Check Business Size (Employee Count)
+    if applicant_data.get("fte_count", 0) > MAX_FULL_TIME_EMPLOYEES:
+        status = "Denied"
+        reasons.append(f"Exceeds maximum FTE limit of {MAX_FULL_TIME_EMPLOYEES}.")
+
+    # 2. Check Gross Receipts Limit
+    if applicant_data.get("gross_receipts", 0.0) > MAX_GROSS_RECEIPTS:
+        status = "Denied"
+        reasons.append(f"Exceeds gross receipts limit of ${MAX_GROSS_RECEIPTS:,.2f}.")
+
+    # 3. Check Qualifying Expenses
+    total_expenses = sum(item["amount"] for item in applicant_data.get("expenses", []))
+    if total_expenses < MIN_QUALIFYING_EXPENSE:
+        status = "Denied"
+        reasons.append(
+            f"Total qualifying expenses (${total_expenses:,.2f}) are below "
+            f"the ${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
+        )
 
     if not isinstance(applicant_data, dict):
         return {
