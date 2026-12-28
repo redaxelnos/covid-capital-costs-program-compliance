@@ -1,6 +1,18 @@
+# COVID-19 Capital Costs Tax Credit Program: Compliance Validation Library & CLI
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
+
+**Author:** Alexander Morrison, MPP
+**Role:** Program Strategy Manager / Policy Researcher
+**Policy Domain:** New York State (Empire State Development - NY ESD)
+
+## Overview
+
+This repository provides a self-contained, zero-dependency Python compliance validation library, policy-to-code traceability matrix, batch evaluation CLI, and automated `pytest` test suite modeled on the New York State COVID-19 Capital Costs Tax Credit Program.
 # COVID-19 Capital Costs Tax Credit Program: Compliance Simulator
 # COVID-19 Capital Costs Tax Credit Program: Compliance & Distribution Platform
 
+It demonstrates how legislative eligibility criteria—business size limits, gross receipts caps, minimum qualifying capital expenses, statutory date windows, and state business registration requirements—are translated into deterministic programmatic rules, verifiable unit tests, and auditable batch compliance reports.
 **Author:** Alexander Morrison, MPP  
 **Role:** Program Strategy Manager / Policy Researcher  
 **Client Focus:** New York State (Empire State Development — NY ESD)
@@ -164,6 +176,21 @@ Administered via a centralized SaaS platform, this initiative provided financial
 
 This repository is a standalone Python compliance library and simulation script rather than a hosted web dashboard. See [Local Setup & Usage](#local-setup--usage) below to run the eligibility validation engine and automated test suite locally.
 
+## Architecture & Workflow
+
+```text
+docs/compliance_matrix.md          (Policy-to-code statutory rule mapping)
+            │
+            ▼
+eligibility_validator.py           (Standard-library validation engine + batch CLI)
+            │
+            ├──► data/sample_applications.json       (Synthetic anonymized applicant batch)
+            ├──► reports/sample_compliance_report.md (Reproducible Markdown summary report)
+            └──► tests/test_eligibility_validator.py (Boundary & CLI pytest suite)
+```
+
+- **Runtime Dependencies:** Python standard library only (`argparse`, `datetime`, `json`, `pathlib`). Tested in CI on Python 3.10, 3.11, and 3.12.
+- **Test & Lint Tooling:** `pytest` and `ruff` (configured in `pyproject.toml` and `.pre-commit-config.yaml`), verified automatically via GitHub Actions (`.github/workflows/python-package.yml`).
 - Evaluate individual small business applications against NY ESD statutory thresholds in real time.
 - Run batch compliance evaluations on a bundled synthetic New York county dataset or upload custom CSV files.
 - Explore interactive NY county and NY ESD regional summary charts (application counts by status, approval rates, and total eligible capital costs).
@@ -211,6 +238,15 @@ This repository is a standalone Python compliance library and simulation script 
 Python 3.10, 3.11, and 3.12 are tested in CI.
 | Path | Description |
 | --- | --- |
+| [`eligibility_validator.py`](eligibility_validator.py) | Statutory eligibility validation engine (`validate_application`) and `argparse` batch CLI (`main`). |
+| [`docs/compliance_matrix.md`](docs/compliance_matrix.md) | Policy-to-code traceability matrix mapping each NY ESD statutory rule to its input field, threshold, status, reason message, code reference, and unit tests. |
+| [`data/sample_applications.json`](data/sample_applications.json) | Bundled synthetic, anonymized batch dataset of 8 applicant scenarios covering approvals, boundary values, denials, and manual review triggers. |
+| [`reports/sample_compliance_report.md`](reports/sample_compliance_report.md) | Reproducible static compliance summary report generated from `data/sample_applications.json`. |
+| [`tests/test_eligibility_validator.py`](tests/test_eligibility_validator.py) | `pytest` unit test suite verifying statutory boundaries, defaults, batch aggregation, CLI output formats, and report reproducibility. |
+| [`test_eligibility_validator.py`](test_eligibility_validator.py) | Root-level `pytest` unit tests covering core `validate_application` compliance scenarios. |
+| [`pyproject.toml`](pyproject.toml) | Ruff lint and formatting configuration. |
+| [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Pre-commit hook configuration for whitespace, YAML, merge-conflict, and Ruff checks. |
+| [`.github/workflows/python-package.yml`](.github/workflows/python-package.yml) | GitHub Actions CI workflow running `ruff` and `pytest` across Python 3.10, 3.11, and 3.12. |
 | `eligibility_validator.py` | Sample Python framework translating NY ESD statutory business rules into programmatic validation checks (`validate_application`). |
 | `requirements.txt` | Minimal pinned CI/development dependencies (`flake8`, `pytest`). `eligibility_validator.py` itself uses only the Python standard library. |
 | `.github/workflows/python-package.yml` | GitHub Actions workflow running `flake8` linting and `pytest` across Python 3.9, 3.10, and 3.11. |
@@ -229,6 +265,9 @@ Python 3.10, 3.11, and 3.12 are tested in CI.
 | `/docs/compliance_matrix.md` | *(Placeholder)* Documentation of the policy-to-product translation mapping. |
 | `/analysis/spatial_distribution.ipynb` | *(Placeholder)* Jupyter notebook demonstrating GIS heat-mapping of fund distribution across NY counties. |
 
+## CLI Usage
+
+Run the batch validator against the bundled synthetic dataset (outputs plain text to stdout by default):
 ```bash
 pip install -r requirements.txt
 ```
@@ -245,8 +284,11 @@ streamlit run app.py
 ### Prerequisites
 - Python 3.9–3.11+
 
-### Installation
 ```bash
+python3 eligibility_validator.py
+```
+
+Evaluate a specific JSON file and print a structured JSON summary:
 - Python 3.9+ (runtime `eligibility_validator.py` uses only the Python standard library; `requirements.txt` provides pinned `ruff` and `pytest` for development and CI).
 
 ### Installation
@@ -266,6 +308,21 @@ python eligibility_validator.py
 
 ### Lint
 ```bash
+python3 eligibility_validator.py --input data/sample_applications.json --format json
+```
+
+Regenerate the static Markdown compliance summary report:
+
+```bash
+python3 eligibility_validator.py \
+  --input data/sample_applications.json \
+  --format markdown \
+  --output reports/sample_compliance_report.md
+```
+
+### Library Usage
+
+`validate_application` can also be imported directly with zero third-party runtime dependencies:
 flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
 ```
 
@@ -301,6 +358,18 @@ You can also import `validate_application` in your own Python scripts:
 ```python
 from eligibility_validator import validate_application
 
+application = {
+    "business_name": "Main Street Cafe LLC",
+    "nys_registered_business": True,
+    "fte_count": 12,
+    "gross_receipts": 850000.00,
+    "expenses": [
+        {"description": "HVAC Air Purifier Installation", "amount": 3500.00, "date": "2021-08-15"},
+        {"description": "Outdoor Dining Structural Setup", "amount": 5000.00, "date": "2021-04-10"},
+    ],
+}
+
+result = validate_application(application)
 result = validate_application(
     {
         "business_name": "Main Street Cafe LLC",
@@ -355,6 +424,24 @@ No API keys, database credentials, or environment variables are required to run 
 - **New York State Empire State Development (NY ESD):** Statutory eligibility thresholds and program guidelines for the COVID-19 Capital Costs Tax Credit Program (2021–2022 qualifying period).
 - **Simulated Payloads:** All sample applications in `eligibility_validator.py` and `test_eligibility_validator.py` are synthetic for portfolio demonstration purposes. No proprietary client data, PII, or production SaaS source code is included.
 
+## Testing & Linting
+
+Run the test suite locally:
+
+```bash
+pytest -v
+```
+
+Run the same Ruff lint and formatting checks executed in GitHub Actions:
+
+```bash
+ruff check .
+ruff format --check .
+```
+
+## Data Governance & Disclaimer
+
+This repository contains simulated compliance frameworks, synthetic applicant records, and portfolio documentation for demonstration purposes. All proprietary client data, personally identifiable information (PII), and original SaaS deployment code have been excluded or anonymized.
 - `app.py`: Interactive Streamlit compliance simulator featuring single-applicant intake, batch CSV upload, NY county and regional analytics charts, and CSV/JSON audit report downloads.
 - `eligibility_validator.py`: Standalone Python compliance validation engine implementing NY ESD statutory thresholds (`validate_application`) with zero web-framework dependencies.
 - `batch_evaluator.py`: Pure-Python batch CSV parser, county/region aggregation helpers, and CSV/JSON audit report builders wrapping `eligibility_validator.py`.
