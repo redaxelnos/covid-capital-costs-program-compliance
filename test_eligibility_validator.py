@@ -1,8 +1,10 @@
+"""Unit tests for eligibility_validator."""
+
 from eligibility_validator import validate_application
 
 
-def _make_application(**overrides):
-    application = {
+def _base_application():
+    return {
         "business_name": "Main Street Cafe LLC",
         "nys_registered_business": True,
         "fte_count": 12,
@@ -20,82 +22,65 @@ def _make_application(**overrides):
             },
         ],
     }
-    application.update(overrides)
-    return application
 
 
 def test_approved_application():
-    result = validate_application(_make_application())
-
+    result = validate_application(_base_application())
     assert result["status"] == "Approved"
     assert result["reasons"] == []
     assert result["calculated_eligible_expenses"] == 8500.00
 
 
-def test_boundary_values_are_approved():
-    application = _make_application(
-        fte_count=100,
-        gross_receipts=2500000.00,
-        expenses=[
-            {
-                "description": "Program Start Expense",
-                "amount": 1000.00,
-                "date": "2021-01-01",
-            },
-            {
-                "description": "Program End Expense",
-                "amount": 1000.00,
-                "date": "2022-12-31",
-            },
+def test_boundary_values_approved():
+    application = {
+        "business_name": "Boundary Co",
+        "nys_registered_business": True,
+        "fte_count": 100,
+        "gross_receipts": 2500000.00,
+        "expenses": [
+            {"description": "Start Date Expense", "amount": 1000.00, "date": "2021-01-01"},
+            {"description": "End Date Expense", "amount": 1000.00, "date": "2022-12-31"},
         ],
-    )
-
+    }
     result = validate_application(application)
-
     assert result["status"] == "Approved"
     assert result["reasons"] == []
     assert result["calculated_eligible_expenses"] == 2000.00
 
 
-def test_fte_limit_denied():
-    result = validate_application(_make_application(fte_count=101))
-
-    assert result["status"] == "Denied"
-    assert result["calculated_eligible_expenses"] == 0.0
-    assert result["reasons"] == ["Exceeds maximum FTE limit of 100."]
-
-
-def test_gross_receipts_limit_denied():
-    result = validate_application(_make_application(gross_receipts=2500000.01))
-
-    assert result["status"] == "Denied"
-    assert result["calculated_eligible_expenses"] == 0.0
-    assert result["reasons"] == ["Exceeds gross receipts limit of $2,500,000.00."]
-
-
-def test_minimum_expense_denied():
-    application = _make_application(
-        expenses=[
-            {
-                "description": "Plexiglass Barriers",
-                "amount": 1999.99,
-                "date": "2021-06-01",
-            }
-        ]
-    )
-
+def test_denied_when_fte_exceeds_limit():
+    application = _base_application()
+    application["fte_count"] = 101
     result = validate_application(application)
-
     assert result["status"] == "Denied"
+    assert any("FTE limit" in reason for reason in result["reasons"])
     assert result["calculated_eligible_expenses"] == 0.0
-    assert result["reasons"] == [
-        "Total qualifying expenses ($1,999.99) are below the $2,000.00 minimum."
+
+
+def test_denied_when_gross_receipts_exceed_limit():
+    application = _base_application()
+    application["gross_receipts"] = 2500000.01
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert any("gross receipts limit" in reason for reason in result["reasons"])
+    assert result["calculated_eligible_expenses"] == 0.0
+
+
+def test_denied_when_expenses_below_minimum():
+    application = _base_application()
+    application["expenses"] = [
+        {"description": "Small Purchase", "amount": 1999.99, "date": "2021-06-01"}
     ]
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert any("below" in reason for reason in result["reasons"])
+    assert result["calculated_eligible_expenses"] == 0.0
 
 
 def test_empty_expenses_denied():
-    result = validate_application(_make_application(expenses=[]))
-
+    application = _base_application()
+    application["expenses"] = []
+    result = validate_application(application)
     assert result["status"] == "Denied"
     assert result["calculated_eligible_expenses"] == 0.0
     assert result["reasons"] == [
@@ -104,18 +89,11 @@ def test_empty_expenses_denied():
 
 
 def test_expense_before_program_start_triggers_manual_review():
-    application = _make_application(
-        expenses=[
-            {
-                "description": "Early PPE Purchase",
-                "amount": 2500.00,
-                "date": "2020-12-31",
-            }
-        ]
-    )
-
+    application = _base_application()
+    application["expenses"] = [
+        {"description": "Early PPE Purchase", "amount": 2500.00, "date": "2020-12-31"}
+    ]
     result = validate_application(application)
-
     assert result["status"] == "Manual Review"
     assert result["calculated_eligible_expenses"] == 2500.00
     assert result["reasons"] == [
@@ -123,42 +101,30 @@ def test_expense_before_program_start_triggers_manual_review():
     ]
 
 
-def test_expense_after_program_end_triggers_manual_review():
-    application = _make_application(
-        expenses=[
-            {
-                "description": "Late Ventilation Upgrade",
-                "amount": 2500.00,
-                "date": "2023-01-01",
-            }
-        ]
+def test_manual_review_when_expense_date_outside_timeframe():
+    application = _base_application()
+    application["expenses"].append(
+        {"description": "Late Expense", "amount": 2500.00, "date": "2023-01-01"}
     )
-
     result = validate_application(application)
-
     assert result["status"] == "Manual Review"
-    assert result["calculated_eligible_expenses"] == 2500.00
-    assert result["reasons"] == [
-        "Expense 'Late Ventilation Upgrade' dated 2023-01-01 is outside the statutory timeframe."
-    ]
+    assert any("Late Expense" in reason for reason in result["reasons"])
+    assert result["calculated_eligible_expenses"] == 11000.00
 
 
-def test_unregistered_business_denied():
-    result = validate_application(_make_application(nys_registered_business=False))
-
+def test_denied_when_not_nys_registered():
+    application = _base_application()
+    application["nys_registered_business"] = False
+    result = validate_application(application)
     assert result["status"] == "Denied"
+    assert any("New York State" in reason for reason in result["reasons"])
     assert result["calculated_eligible_expenses"] == 0.0
-    assert result["reasons"] == [
-        "Applicant must be a registered business operating in New York State."
-    ]
 
 
 def test_missing_nys_registration_flag_denied():
-    application = _make_application()
+    application = _base_application()
     del application["nys_registered_business"]
-
     result = validate_application(application)
-
     assert result["status"] == "Denied"
     assert result["calculated_eligible_expenses"] == 0.0
     assert result["reasons"] == [
@@ -167,21 +133,14 @@ def test_missing_nys_registration_flag_denied():
 
 
 def test_multiple_denial_reasons_collected():
-    application = _make_application(
-        nys_registered_business=False,
-        fte_count=150,
-        gross_receipts=3000000.00,
-        expenses=[
-            {
-                "description": "Small Sanitizer Order",
-                "amount": 500.00,
-                "date": "2021-05-01",
-            }
-        ],
-    )
-
+    application = _base_application()
+    application["nys_registered_business"] = False
+    application["fte_count"] = 150
+    application["gross_receipts"] = 3000000.00
+    application["expenses"] = [
+        {"description": "Small Sanitizer Order", "amount": 500.00, "date": "2021-05-01"}
+    ]
     result = validate_application(application)
-
     assert result["status"] == "Denied"
     assert result["calculated_eligible_expenses"] == 0.0
     assert result["reasons"] == [

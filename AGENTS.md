@@ -1,18 +1,28 @@
-# Repository Guidelines
+# AGENTS.md
 
-## Local CI Checks
+## Local Code Quality Checks
 
-Run the same linting and test commands configured in `.github/workflows/python-package.yml` before opening or updating a pull request:
+Before committing or opening a pull request, run the exact lint, formatting, and pre-commit checks enforced by CI:
 
 ```bash
-# Stop on Python syntax errors or undefined names
-flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+ruff check .
+ruff format --check .
+pre-commit run --all-files
+```
 
-# Check style, complexity, and line length (max 127 chars)
-flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+To automatically apply Ruff formatting fixes locally:
 
-# Run unit tests
+```bash
+ruff format .
+```
+
+To run the test suite:
+
+```bash
 pytest
 ```
 
-Keep code and tests compatible with Python 3.10 and 3.11.
+## Standards
+
+- Ruff configuration is defined in `pyproject.toml` (pinned to `ruff==0.17.6` in CI and `.pre-commit-config.yaml`).
+- Do not disable lint rules, add `# noqa` suppressions for fixable issues, or mask failures with `--exit-zero`.
