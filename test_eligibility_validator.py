@@ -1,4 +1,3 @@
-"""Unit tests for the COVID-19 Capital Costs Tax Credit eligibility validator."""
 """Unit tests for eligibility_validator.validate_application."""
 
 from eligibility_validator import validate_application
@@ -120,6 +119,8 @@ def test_expense_before_program_start_triggers_manual_review():
     assert result["reasons"] == [
         "Expense 'Early PPE Purchase' dated 2020-12-31 is outside the statutory timeframe."
     ]
+
+
 def test_manual_review_when_expense_before_timeframe():
     application = _base_application()
     application["expenses"].append(
@@ -197,6 +198,12 @@ def test_multiple_denial_reasons_collected():
     result = validate_application(application)
     assert result["status"] == "Denied"
     assert result["calculated_eligible_expenses"] == 0.0
+    assert result["reasons"] == [
+        "Exceeds maximum FTE limit of 100.",
+        "Exceeds gross receipts limit of $2,500,000.00.",
+        "Total qualifying expenses ($500.00) are below the $2,000.00 minimum.",
+        "Applicant must be a registered business operating in New York State.",
+    ]
 
 
 def test_denied_unregistered_and_below_minimum_expense():
@@ -213,9 +220,3 @@ def test_denied_unregistered_and_below_minimum_expense():
     assert result["status"] == "Denied"
     assert result["calculated_eligible_expenses"] == 0.0
     assert len(result["reasons"]) == 2
-    assert result["reasons"] == [
-        "Exceeds maximum FTE limit of 100.",
-        "Exceeds gross receipts limit of $2,500,000.00.",
-        "Total qualifying expenses ($500.00) are below the $2,000.00 minimum.",
-        "Applicant must be a registered business operating in New York State.",
-    ]
