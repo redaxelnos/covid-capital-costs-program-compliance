@@ -7,19 +7,16 @@ This module provides a reusable compliance validation engine and batch CLI runne
 for screening COVID-19 Capital Costs Tax Credit applications against externalized
 statutory rule configurations (defaulting to NY ESD guidelines) and exporting
 structured CSV and JSON audit records.
-This script simulates the compliance logic used on the SaaS backend to screen
-initial applications based on statutory requirements (e.g., NY ESD guidelines).
-It validates business size, revenue caps, and qualifying expense dates.
 """
 
 import argparse
 import csv
-from dataclasses import dataclass
 import datetime
 import json
 import math
-from pathlib import Path
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 # --- Default Statutory Parameters (Backwards-compatible module constants) ---
@@ -200,9 +197,7 @@ def parse_rules_dict(raw_rules: Any) -> RuleConfig:
     if min_expense is None or isinstance(raw_rules["min_qualifying_expense"], str):
         raise RuleConfigError("Rule 'min_qualifying_expense' must be a non-negative number.")
 
-    program_name = raw_rules.get(
-        "program_name", "NY ESD COVID-19 Capital Costs Tax Credit Program"
-    )
+    program_name = raw_rules.get("program_name", "NY ESD COVID-19 Capital Costs Tax Credit Program")
     if not isinstance(program_name, str) or not program_name.strip():
         raise RuleConfigError("Rule 'program_name' must be a non-empty string if provided.")
 
@@ -267,9 +262,7 @@ def _extract_applicant_id(applicant_data: Dict[str, Any]) -> str:
     return str(raw_id).strip()
 
 
-def _extract_business_name(
-    applicant_data: Dict[str, Any], reasons: List[str]
-) -> Tuple[str, bool]:
+def _extract_business_name(applicant_data: Dict[str, Any], reasons: List[str]) -> Tuple[str, bool]:
     """Validate required business_name; return (display_name, needs_manual_review)."""
     raw_name = applicant_data.get("business_name")
     if not isinstance(raw_name, str) or not raw_name.strip():
@@ -278,9 +271,7 @@ def _extract_business_name(
     return raw_name.strip(), False
 
 
-def _evaluate_fte(
-    applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]
-) -> str:
+def _evaluate_fte(applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]) -> str:
     """Evaluate Rule 1: Full-time employee count threshold."""
     if "fte_count" not in applicant_data:
         reasons.append("Missing required field 'fte_count'.")
@@ -313,16 +304,12 @@ def _evaluate_gross_receipts(
         )
         return OUTCOME_MANUAL_REVIEW
     if receipts > rules.max_gross_receipts:
-        reasons.append(
-            f"Exceeds gross receipts limit of ${rules.max_gross_receipts:,.2f}."
-        )
+        reasons.append(f"Exceeds gross receipts limit of ${rules.max_gross_receipts:,.2f}.")
         return OUTCOME_FAIL
     return OUTCOME_PASS
 
 
-def _evaluate_nys_registration(
-    applicant_data: Dict[str, Any], reasons: List[str]
-) -> str:
+def _evaluate_nys_registration(applicant_data: Dict[str, Any], reasons: List[str]) -> str:
     """Evaluate Rule 5: NYS business registration requirement."""
     if "nys_registered_business" not in applicant_data:
         reasons.append("Missing required field 'nys_registered_business'.")
@@ -335,9 +322,7 @@ def _evaluate_nys_registration(
         )
         return OUTCOME_MANUAL_REVIEW
     if not registered:
-        reasons.append(
-            "Applicant must be a registered business operating in New York State."
-        )
+        reasons.append("Applicant must be a registered business operating in New York State.")
         return OUTCOME_FAIL
     return OUTCOME_PASS
 
@@ -442,13 +427,6 @@ def validate_application(
         rules: Optional RuleConfig or dict overriding default NY ESD thresholds.
         evaluated_at: Optional UTC datetime override for deterministic testing.
 
-def validate_application(applicant_data):
-    """
-    Evaluates applicant data against program compliance rules.
-
-    Args:
-        applicant_data (dict): JSON payload from the SaaS application intake form.
-
     Returns:
         Structured decision record containing applicant_id, business_name, status,
         calculated_eligible_expenses, per-rule outcomes, reasons, rule_version,
@@ -494,40 +472,6 @@ def validate_application(applicant_data):
         "nys_registration": nys_outcome,
     }
     status = _resolve_status(rule_results, name_needs_review)
-    reasons = []
-    status = "Approved"
-
-    # 1. Check Business Size (Employee Count)
-    if applicant_data.get("fte_count", 0) > MAX_FULL_TIME_EMPLOYEES:
-        status = "Denied"
-        reasons.append(f"Exceeds maximum FTE limit of {MAX_FULL_TIME_EMPLOYEES}.")
-
-    # 2. Check Gross Receipts Limit
-    if applicant_data.get("gross_receipts", 0.0) > MAX_GROSS_RECEIPTS:
-        status = "Denied"
-        reasons.append(f"Exceeds gross receipts limit of ${MAX_GROSS_RECEIPTS:,.2f}.")
-
-    # 3. Check Qualifying Expenses
-    total_expenses = sum(item["amount"] for item in applicant_data.get("expenses", []))
-    if total_expenses < MIN_QUALIFYING_EXPENSE:
-        status = "Denied"
-        reasons.append(
-            f"Total qualifying expenses (${total_expenses:,.2f}) are below the ${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
-        )
-
-    # 4. Check Expense Date Range Compliance
-    for expense in applicant_data.get("expenses", []):
-        exp_date = datetime.datetime.strptime(expense["date"], "%Y-%m-%d").date()
-        if not (PROGRAM_START_DATE <= exp_date <= PROGRAM_END_DATE):
-            status = "Manual Review"
-            reasons.append(
-                f"Expense '{expense['description']}' dated {exp_date} is outside the statutory timeframe."
-            )
-
-    # 5. Require NYS Business Registration (State Compliance)
-    if not applicant_data.get("nys_registered_business", False):
-        status = "Denied"
-        reasons.append("Applicant must be a registered business operating in New York State.")
 
     return {
         "applicant_id": applicant_id,
@@ -720,9 +664,7 @@ def export_audit_results(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     run_dt = (
-        run_timestamp
-        if run_timestamp is not None
-        else datetime.datetime.now(datetime.timezone.utc)
+        run_timestamp if run_timestamp is not None else datetime.datetime.now(datetime.timezone.utc)
     )
     if run_dt.tzinfo is None:
         run_dt = run_dt.replace(tzinfo=datetime.timezone.utc)
@@ -795,10 +737,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "-r",
         "--rules",
         default=None,
-        help=(
-            "Path to a JSON rule configuration file. "
-            f"Defaults to {DEFAULT_RULES_PATH.name}."
-        ),
+        help=(f"Path to a JSON rule configuration file. Defaults to {DEFAULT_RULES_PATH.name}."),
     )
     parser.add_argument(
         "-o",
@@ -850,38 +789,3 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-        "calculated_eligible_expenses": total_expenses if status != "Denied" else 0.0,
-    }
-
-
-# --- Example Usage for Testing ---
-if __name__ == "__main__":
-    # Simulated application payload from the frontend dashboard
-    sample_application = {
-        "business_name": "Main Street Cafe LLC",
-        "nys_registered_business": True,
-        "fte_count": 12,
-        "gross_receipts": 850000.00,
-        "expenses": [
-            {
-                "description": "HVAC Air Purifier Installation",
-                "amount": 3500.00,
-                "date": "2021-08-15",
-            },
-            {
-                "description": "Outdoor Dining Structural Setup",
-                "amount": 5000.00,
-                "date": "2021-04-10",
-            },
-        ],
-    }
-
-    result = validate_application(sample_application)
-
-    print(f"Analyzing Application for: {sample_application['business_name']}")
-    print(f"Compliance Status: {result['status']}")
-    if result["reasons"]:
-        print("Notices:")
-        for reason in result["reasons"]:
-            print(f" - {reason}")
-    print(f"Total Eligible Capital Costs: ${result['calculated_eligible_expenses']:,.2f}")

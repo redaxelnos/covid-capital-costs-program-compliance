@@ -4,11 +4,11 @@ import csv
 import datetime
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -149,9 +149,7 @@ class ValidateApplicationTests(unittest.TestCase):
 
     def test_malformed_date_routes_to_manual_review_without_crashing(self):
         app = _valid_application(
-            expenses=[
-                {"description": "Air Purifier", "amount": 3000.0, "date": "2021-13-45"}
-            ]
+            expenses=[{"description": "Air Purifier", "amount": 3000.0, "date": "2021-13-45"}]
         )
         result = ev.validate_application(app)
         self.assertEqual(result["status"], ev.STATUS_MANUAL_REVIEW)
