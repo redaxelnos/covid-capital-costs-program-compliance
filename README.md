@@ -20,9 +20,20 @@ Performed gap analysis on program distribution to assess cost efficiency and ens
 Built executive-level dashboards for government clients, providing real-time insights into fund depletion, application volume, and demographic impact.
 
 Repository Contents
-eligibility_validator.py: A sample Python framework demonstrating how statutory business rules are translated into programmatic validation checks.
+eligibility_validator.py: Python eligibility validation library and batch CLI screening runner with externalized rule loading and structured CSV/JSON audit export.
+config/ny_esd_rules.json: Versioned default NY ESD statutory rule configuration (employee cap, gross receipts cap, minimum qualifying expense, and qualifying date window).
+samples/sample_batch.json & samples/sample_batch.csv: Sample cohort input files for testing batch screening and audit exports.
+tests/test_eligibility_validator.py: Automated unit tests covering rule validation, malformed input handling, decision precedence, batch ingestion, and CLI audit export.
 /docs/compliance_matrix.md: (Placeholder) Documentation of the policy-to-product translation mapping.
 /analysis/spatial_distribution.ipynb: (Placeholder) Jupyter notebook demonstrating GIS heat-mapping of fund distribution across NY counties.
+
+Batch CLI Usage
+Run batch eligibility screening using only the Python standard library (Python 3.9+):
+
+  python3 eligibility_validator.py --input samples/sample_batch.json --output-dir audit_exports
+  python3 eligibility_validator.py --input samples/sample_batch.csv --rules config/ny_esd_rules.json --output-dir audit_exports
+
+Each run validates the JSON rule configuration at startup, screens every record (routing malformed dates or invalid fields to Manual Review without crashing the batch and preserving Denied precedence over Manual Review), prints a PII-free cohort summary to stdout, and writes timestamped CSV and JSON audit files to the output directory.
 
 Technologies & Skills
 Policy & Compliance: Federal/State Regulatory Analysis, Statutory Translation, Audit Preparation.
