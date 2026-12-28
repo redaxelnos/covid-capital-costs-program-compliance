@@ -3,7 +3,7 @@ COVID-19 Capital Costs Tax Credit - Eligibility Validation Engine (Simulated)
 Author: Alexander Morrison
 
 Description:
-This script simulates the compliance logic used on the SaaS backend to screen 
+This script simulates the compliance logic used on the SaaS backend to screen
 initial applications based on statutory requirements (e.g., NY ESD guidelines).
 It validates business size, revenue caps, and qualifying expense dates.
 """
@@ -71,12 +71,16 @@ def _validate_expense_item(expense, index, reasons):
         return True, False, 0.0
 
     raw_desc = expense.get("description")
-    description = raw_desc if isinstance(raw_desc, str) and raw_desc.strip() else f"item #{index + 1}"
+    description = (
+        raw_desc if isinstance(raw_desc, str) and raw_desc.strip() else f"item #{index + 1}"
+    )
 
     item_denied = False
     amount = expense.get("amount")
     if "amount" not in expense or not _is_valid_number(amount, allow_zero=False):
-        reasons.append(f"Expense '{description}' has an invalid amount; must be a finite number greater than 0.")
+        reasons.append(
+            f"Expense '{description}' has an invalid amount; must be a finite number greater than 0."
+        )
         item_denied = True
 
     exp_date = None
@@ -95,7 +99,9 @@ def _validate_expense_item(expense, index, reasons):
         return True, False, 0.0
 
     if not (PROGRAM_START_DATE <= exp_date <= PROGRAM_END_DATE):
-        reasons.append(f"Expense '{description}' dated {exp_date} is outside the statutory timeframe.")
+        reasons.append(
+            f"Expense '{description}' dated {exp_date} is outside the statutory timeframe."
+        )
         return False, True, 0.0
 
     return False, False, float(amount)
@@ -117,7 +123,9 @@ def _validate_expenses(applicant_data, reasons):
     qualifying_expenses = 0.0
 
     for index, expense in enumerate(expenses):
-        item_denied, item_manual_review, item_qualifying = _validate_expense_item(expense, index, reasons)
+        item_denied, item_manual_review, item_qualifying = _validate_expense_item(
+            expense, index, reasons
+        )
         denied = denied or item_denied
         needs_manual_review = needs_manual_review or item_manual_review
         qualifying_expenses += item_qualifying
@@ -173,7 +181,9 @@ def validate_application(applicant_data):
         denied = True
 
     # 3 & 4. Check Qualifying Expenses and Expense Date Range Compliance
-    expenses_denied, needs_manual_review, qualifying_expenses = _validate_expenses(applicant_data, reasons)
+    expenses_denied, needs_manual_review, qualifying_expenses = _validate_expenses(
+        applicant_data, reasons
+    )
     if expenses_denied:
         denied = True
 
@@ -194,6 +204,7 @@ def validate_application(applicant_data):
         "calculated_eligible_expenses": qualifying_expenses if status != "Denied" else 0.0,
     }
 
+
 # --- Example Usage for Testing ---
 if __name__ == "__main__":
     # Simulated application payload from the frontend dashboard
@@ -203,17 +214,25 @@ if __name__ == "__main__":
         "fte_count": 12,
         "gross_receipts": 850000.00,
         "expenses": [
-            {"description": "HVAC Air Purifier Installation", "amount": 3500.00, "date": "2021-08-15"},
-            {"description": "Outdoor Dining Structural Setup", "amount": 5000.00, "date": "2021-04-10"}
-        ]
+            {
+                "description": "HVAC Air Purifier Installation",
+                "amount": 3500.00,
+                "date": "2021-08-15",
+            },
+            {
+                "description": "Outdoor Dining Structural Setup",
+                "amount": 5000.00,
+                "date": "2021-04-10",
+            },
+        ],
     }
 
     result = validate_application(sample_application)
-    
+
     print(f"Analyzing Application for: {sample_application['business_name']}")
     print(f"Compliance Status: {result['status']}")
-    if result['reasons']:
+    if result["reasons"]:
         print("Notices:")
-        for reason in result['reasons']:
+        for reason in result["reasons"]:
             print(f" - {reason}")
     print(f"Total Eligible Capital Costs: ${result['calculated_eligible_expenses']:,.2f}")
