@@ -7,6 +7,7 @@ Before committing or opening a pull request, run the exact lint, formatting, and
 ```bash
 ruff check .
 ruff format --check .
+flake8 . --count --max-complexity=10 --max-line-length=127 --show-source --statistics
 pre-commit run --all-files
 ```
 
@@ -20,6 +21,14 @@ To run the test suite:
 
 ```bash
 pytest
+```
+
+## Local Script Verification
+
+Run the eligibility validator script to verify sample output:
+
+```bash
+python3 eligibility_validator.py
 ```
 
 ## Standards
