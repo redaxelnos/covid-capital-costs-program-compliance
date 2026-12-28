@@ -10,11 +10,9 @@ structured CSV and JSON audit records.
 """
 
 import argparse
-import datetime
-import json
-from pathlib import Path
 import csv
 import datetime
+import functools
 import json
 import math
 import sys
@@ -77,19 +75,6 @@ def _is_valid_non_negative_number(value):
     return not (math.isnan(value) or math.isinf(value) or value < 0)
 
 
-def _parse_iso_date(value):
-    """Parse a strict YYYY-MM-DD date string, returning None if malformed."""
-    if not isinstance(value, str) or len(value) != 10:
-        return None
-    try:
-        parsed = datetime.datetime.strptime(value, "%Y-%m-%d").date()
-    except ValueError:
-        return None
-    if parsed.strftime("%Y-%m-%d") != value:
-        return None
-    return parsed
-
-
 def _validate_numeric_limit(applicant_data, field, max_value, limit_message, reasons):
     """Validate presence, type, non-negativity, and upper statutory bound."""
     if field not in applicant_data:
@@ -140,7 +125,9 @@ def _validate_expense_amount(expense, index, label, reasons):
         return "Denied", None
     amount = expense["amount"]
     if not _is_valid_non_negative_number(amount):
-        reasons.append(f"Expense '{label}' (index {index}) field 'amount' must be a non-negative number.")
+        reasons.append(
+            f"Expense '{label}' (index {index}) field 'amount' must be a non-negative number."
+        )
         return "Denied", None
     return "Approved", float(amount)
 
@@ -334,6 +321,23 @@ def _parse_bool(value: Any) -> Optional[bool]:
     return None
 
 
+def _parse_rule_date_window(raw_rules: Dict[str, Any]) -> Tuple[datetime.date, datetime.date]:
+    """Validate and return (program_start_date, program_end_date) from raw rule config."""
+    start_date = _parse_iso_date(raw_rules["program_start_date"])
+    if start_date is None:
+        raise RuleConfigError("Rule 'program_start_date' must be a valid YYYY-MM-DD date.")
+
+    end_date = _parse_iso_date(raw_rules["program_end_date"])
+    if end_date is None:
+        raise RuleConfigError("Rule 'program_end_date' must be a valid YYYY-MM-DD date.")
+
+    if start_date > end_date:
+        raise RuleConfigError(
+            f"Rule 'program_start_date' ({start_date}) cannot be after 'program_end_date' ({end_date})."
+        )
+    return start_date, end_date
+
+
 def parse_rules_dict(raw_rules: Any) -> RuleConfig:
     """Validate a raw dictionary of statutory rules and return a RuleConfig."""
     if not isinstance(raw_rules, dict):
@@ -349,18 +353,7 @@ def parse_rules_dict(raw_rules: Any) -> RuleConfig:
     if not isinstance(rule_version, str) or not rule_version.strip():
         raise RuleConfigError("Rule 'rule_version' must be a non-empty string.")
 
-    start_date = _parse_iso_date(raw_rules["program_start_date"])
-    if start_date is None:
-        raise RuleConfigError("Rule 'program_start_date' must be a valid YYYY-MM-DD date.")
-
-    end_date = _parse_iso_date(raw_rules["program_end_date"])
-    if end_date is None:
-        raise RuleConfigError("Rule 'program_end_date' must be a valid YYYY-MM-DD date.")
-
-    if start_date > end_date:
-        raise RuleConfigError(
-            f"Rule 'program_start_date' ({start_date}) cannot be after 'program_end_date' ({end_date})."
-        )
+    start_date, end_date = _parse_rule_date_window(raw_rules)
 
     max_fte = _parse_non_negative_int(raw_rules["max_full_time_employees"])
     if max_fte is None or isinstance(raw_rules["max_full_time_employees"], str):
@@ -389,11 +382,10 @@ def parse_rules_dict(raw_rules: Any) -> RuleConfig:
     )
 
 
-def load_rules(rules_path: Optional[Union[str, Path]] = None) -> RuleConfig:
-    """Load and validate a statutory rule configuration JSON file."""
-    path = Path(rules_path) if rules_path is not None else DEFAULT_RULES_PATH
-    if not path.is_file():
-        raise RuleConfigError(f"Rule configuration file not found: {path}")
+@functools.lru_cache(maxsize=32)
+def _load_rules_cached(resolved_path_str: str, mtime_ns: int, size: int) -> RuleConfig:
+    """Read, parse, and validate a statutory rule file keyed by path, mtime_ns, and size."""
+    path = Path(resolved_path_str)
     try:
         raw_text = path.read_text(encoding="utf-8")
         raw_data = json.loads(raw_text)
@@ -402,6 +394,19 @@ def load_rules(rules_path: Optional[Union[str, Path]] = None) -> RuleConfig:
     except json.JSONDecodeError as exc:
         raise RuleConfigError(f"Invalid JSON in rule configuration file '{path}': {exc}") from exc
     return parse_rules_dict(raw_data)
+
+
+def load_rules(rules_path: Optional[Union[str, Path]] = None) -> RuleConfig:
+    """Load and validate a statutory rule configuration JSON file."""
+    path = Path(rules_path) if rules_path is not None else DEFAULT_RULES_PATH
+    if not path.is_file():
+        raise RuleConfigError(f"Rule configuration file not found: {path}")
+    try:
+        resolved = path.resolve()
+        stat_result = resolved.stat()
+    except OSError as exc:
+        raise RuleConfigError(f"Unable to read rule configuration file '{path}': {exc}") from exc
+    return _load_rules_cached(str(resolved), stat_result.st_mtime_ns, stat_result.st_size)
 
 
 def get_default_rules() -> RuleConfig:
@@ -611,65 +616,6 @@ def validate_application(
     """
     active_rules = _coerce_rules(rules)
     timestamp_utc = _format_utc_timestamp(evaluated_at)
-        dict: Status ('Approved', 'Denied', 'Manual Review'), reasons, and
-            calculated_eligible_expenses.
-    """
-    if not isinstance(applicant_data, dict):
-        return {
-            "status": "Denied",
-            "reasons": ["Application payload must be a JSON object."],
-            "calculated_eligible_expenses": 0.0,
-        }
-
-    reasons = []
-    status = "Approved"
-
-    # 1. Check Business Size (Employee Count)
-    fte_status = _validate_numeric_limit(
-        applicant_data,
-        "fte_count",
-        MAX_FULL_TIME_EMPLOYEES,
-        f"Exceeds maximum FTE limit of {MAX_FULL_TIME_EMPLOYEES}.",
-        reasons,
-    )
-    status = _escalate_status(status, fte_status)
-
-    # 2. Check Gross Receipts Limit
-    receipts_status = _validate_numeric_limit(
-        applicant_data,
-        "gross_receipts",
-        MAX_GROSS_RECEIPTS,
-        f"Exceeds gross receipts limit of ${MAX_GROSS_RECEIPTS:,.2f}.",
-        reasons,
-    )
-    status = _escalate_status(status, receipts_status)
-
-    # 3 & 4. Check Qualifying Expenses & Expense Date Range Compliance
-    expenses_status, eligible_expenses = _validate_expenses(applicant_data, reasons)
-    status = _escalate_status(status, expenses_status)
-
-    # 5. Require NYS Business Registration (State Compliance)
-    nys_status = _validate_nys_registration(applicant_data, reasons)
-    status = _escalate_status(status, nys_status)
-    if applicant_data.get("fte_count", 0) > MAX_FULL_TIME_EMPLOYEES:
-        status = "Denied"
-        reasons.append(f"Exceeds maximum FTE limit of {MAX_FULL_TIME_EMPLOYEES}.")
-
-    # 2. Check Gross Receipts Limit
-    if applicant_data.get("gross_receipts", 0.0) > MAX_GROSS_RECEIPTS:
-        status = "Denied"
-        reasons.append(f"Exceeds gross receipts limit of ${MAX_GROSS_RECEIPTS:,.2f}.")
-
-    # 3. Check Qualifying Expenses
-    total_expenses = sum(item["amount"] for item in applicant_data.get("expenses", []))
-    if total_expenses < MIN_QUALIFYING_EXPENSE:
-        status = "Denied"
-        reasons.append(
-            f"Total qualifying expenses (${total_expenses:,.2f}) are below the "
-            f"${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
-            f"Total qualifying expenses (${total_expenses:,.2f}) are below "
-            f"the ${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
-        )
 
     if not isinstance(applicant_data, dict):
         return {
@@ -718,7 +664,6 @@ def validate_application(
         "reasons": reasons,
         "rule_version": active_rules.rule_version,
         "evaluated_at_utc": timestamp_utc,
-        "calculated_eligible_expenses": float(eligible_expenses) if status != "Denied" else 0.0,
     }
 
 
@@ -735,14 +680,18 @@ def load_applications(input_path):
     raise ValueError("Input JSON must be an applicant object or a list of applicant objects.")
 
 
-def evaluate_batch(applications):
+def evaluate_batch(
+    applications,
+    rules: Optional[Union[RuleConfig, Dict[str, Any]]] = None,
+):
     """Evaluate a sequence of applicant payloads and aggregate summary metrics."""
+    active_rules = _coerce_rules(rules)
     status_counts = dict.fromkeys(STATUS_ORDER, 0)
     results = []
     total_eligible_expenses = 0.0
 
     for index, applicant in enumerate(applications, start=1):
-        evaluation = validate_application(applicant)
+        evaluation = validate_application(applicant, rules=active_rules)
         status = evaluation["status"]
         status_counts[status] = status_counts.get(status, 0) + 1
         total_eligible_expenses += evaluation["calculated_eligible_expenses"]
@@ -867,13 +816,8 @@ def build_parser():
         "--output",
         default=None,
         help="Optional file path to write the generated compliance report.",
-def _extract_business_name(applicant_data):
-    """Safely extract a display business name from an applicant payload."""
-    if isinstance(applicant_data, dict):
-        name = applicant_data.get("business_name")
-        if isinstance(name, str) and name.strip():
-            return name.strip()
-    return "Unknown Business"
+    )
+    return parser
 
 
 def format_text_report(result, business_name="Unknown Business"):
@@ -884,72 +828,15 @@ def format_text_report(result, business_name="Unknown Business"):
     ]
     if result["reasons"]:
         lines.append("Notices:")
-        for reason in result["reasons"]:
-            lines.append(f" - {reason}")
+        lines.extend(f" - {reason}" for reason in result["reasons"])
     lines.append(f"Total Eligible Capital Costs: ${result['calculated_eligible_expenses']:,.2f}")
     return "\n".join(lines)
-
-
-def build_parser():
-    """Build the command-line argument parser."""
-    parser = argparse.ArgumentParser(
-        description="Validate COVID-19 Capital Costs Tax Credit applications."
-    )
-    source_group = parser.add_mutually_exclusive_group(required=True)
-    source_group.add_argument(
-        "--input",
-        metavar="FILE",
-        help="Path to a JSON file containing an applicant payload.",
-    )
-    source_group.add_argument(
-        "--demo",
-        action="store_true",
-        help="Run the validator on the built-in sample application.",
-    )
-    parser.add_argument(
-        "--format",
-        choices=("text", "json"),
-        default="text",
-        help="Output format (default: text).",
-    )
-    return parser
 
 
 def load_application(file_path):
     """Load an applicant JSON payload from disk."""
     with open(file_path, "r", encoding="utf-8") as handle:
         return json.load(handle)
-
-
-def main(argv=None):
-    """CLI entrypoint for evaluating applicant payloads."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
-    if args.demo:
-        applicant_data = SAMPLE_APPLICATION
-    else:
-        try:
-            applicant_data = load_application(args.input)
-        except OSError as exc:
-            print(f"Error reading input file '{args.input}': {exc}", file=sys.stderr)
-            return 1
-        except json.JSONDecodeError as exc:
-            print(f"Error parsing JSON in '{args.input}': {exc}", file=sys.stderr)
-            return 1
-
-    result = validate_application(applicant_data)
-    if args.format == "json":
-        print(json.dumps(result, indent=2))
-    else:
-        print(format_text_report(result, _extract_business_name(applicant_data)))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-        "calculated_eligible_expenses": total_expenses if status != "Denied" else 0.0,
-    }
 
 
 def load_json_batch(file_path: Union[str, Path]) -> List[Any]:
@@ -1222,22 +1109,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv=None):
-    """CLI entry point for batch compliance evaluation."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
-    applications = load_applications(args.input)
-    batch_summary = evaluate_batch(applications)
-    report = format_report(batch_summary, output_format=args.format)
-
-    if args.output:
-        output_path = Path(args.output)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(report, encoding="utf-8")
-    else:
-        print(report, end="")
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """CLI entrypoint for batch application screening and audit export."""
     parser = build_arg_parser()
@@ -1272,4 +1143,3 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-    sys.exit(main())
