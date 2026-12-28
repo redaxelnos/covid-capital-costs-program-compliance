@@ -1,5 +1,7 @@
 # COVID-19 Capital Costs Tax Credit Program: Compliance Simulator
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
+
 **Author:** Alexander Morrison, MPP  
 **Role:** Program Strategy Manager / Policy Researcher  
 **Client Focus:** New York State (Empire State Development — NY ESD)
@@ -29,7 +31,7 @@ The application allows policy stakeholders and technical reviewers to:
 
 ### 1. Install Dependencies
 
-Python 3.9, 3.10, and 3.11 are supported.
+Python 3.10, 3.11, and 3.12 are tested in CI.
 
 ```bash
 pip install -r requirements.txt
@@ -43,20 +45,60 @@ streamlit run app.py
 
 ### 3. Run the Standalone CLI Validator
 
-`eligibility_validator.py` has no Streamlit dependency and can be run directly:
+`eligibility_validator.py` has no Streamlit dependency and can be run directly with only the Python standard library:
 
 ```bash
-python eligibility_validator.py
+python3 eligibility_validator.py
+```
+
+Expected output:
+
+```text
+Analyzing Application for: Main Street Cafe LLC
+Compliance Status: Approved
+Total Eligible Capital Costs: $8,500.00
+```
+
+You can also import `validate_application` in your own Python scripts:
+
+```python
+from eligibility_validator import validate_application
+
+result = validate_application(
+    {
+        "business_name": "Main Street Cafe LLC",
+        "nys_registered_business": True,
+        "fte_count": 12,
+        "gross_receipts": 850000.00,
+        "expenses": [
+            {
+                "description": "HVAC Air Purifier Installation",
+                "amount": 3500.00,
+                "date": "2021-08-15",
+            },
+            {
+                "description": "Outdoor Dining Structural Setup",
+                "amount": 5000.00,
+                "date": "2021-04-10",
+            },
+        ],
+    }
+)
+print(result["status"], result["calculated_eligible_expenses"])
 ```
 
 ### 4. Run Unit Tests and Linting
 
 ```bash
-pip install pytest flake8
+pip install pytest ruff==0.17.6
 pytest -v
-flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+ruff check .
+ruff format --check .
 ```
+
+## Configuration & Secrets
+
+No API keys, database credentials, or environment variables are required to run `eligibility_validator.py` or `app.py`.
 
 ## Repository Contents
 
@@ -64,9 +106,12 @@ flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statist
 - `eligibility_validator.py`: Standalone Python compliance validation engine implementing NY ESD statutory thresholds (`validate_application`) with zero web-framework dependencies.
 - `batch_evaluator.py`: Pure-Python batch CSV parser, county/region aggregation helpers, and CSV/JSON audit report builders wrapping `eligibility_validator.py`.
 - `data/sample_applications.csv`: Bundled synthetic, anonymized dataset of 40 fictional New York small business applications across all 10 NY ESD economic development regions.
-- `tests/test_eligibility_validator.py`: Automated `pytest` suite covering statutory thresholds, date boundaries, edge cases, batch evaluation, and audit report exports.
-- `requirements.txt`: Python 3.9–3.11 compatible dependencies (`streamlit`, `pandas`, `plotly`).
-- `.github/workflows/python-package.yml`: GitHub Actions CI matrix running `flake8` and `pytest` across Python 3.9, 3.10, and 3.11.
+- `test_eligibility_validator.py`: Root unit tests for `eligibility_validator.py`.
+- `tests/test_eligibility_validator.py`: Extended `pytest` suite covering statutory thresholds, date boundaries, edge cases, batch evaluation, and audit report exports.
+- `requirements.txt`: Dependencies (`streamlit`, `pandas`, `plotly`) for the interactive simulator.
+- `pyproject.toml`: Ruff linting and formatting configuration.
+- `.pre-commit-config.yaml`: Pre-commit hook definitions for formatting, YAML validation, and Ruff checks.
+- `.github/workflows/python-package.yml`: GitHub Actions CI matrix running Ruff and `pytest` across Python 3.10, 3.11, and 3.12.
 
 ## Data Privacy Notice
 

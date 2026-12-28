@@ -94,18 +94,14 @@ def validate_csv_columns(df: pd.DataFrame) -> None:
     """Raise ValueError if required batch CSV columns are missing."""
     missing = [col for col in REQUIRED_CSV_COLUMNS if col not in df.columns]
     if missing:
-        raise ValueError(
-            "CSV is missing required columns: " + ", ".join(missing)
-        )
+        raise ValueError("CSV is missing required columns: " + ", ".join(missing))
 
 
 def _group_applications(df: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
     """Group CSV rows into individual applications by application_id or row."""
     working = df.copy()
     if "application_id" not in working.columns:
-        working["application_id"] = [
-            f"APP-{idx + 1:04d}" for idx in range(len(working))
-        ]
+        working["application_id"] = [f"APP-{idx + 1:04d}" for idx in range(len(working))]
     else:
         working["application_id"] = working["application_id"].fillna("").astype(str).str.strip()
         empty_mask = working["application_id"] == ""
@@ -158,8 +154,7 @@ def evaluate_batch_dataframe(df: pd.DataFrame) -> pd.DataFrame:
                 datetime.datetime.strptime(exp_date_str, "%Y-%m-%d")
             except ValueError as exc:
                 raise ValueError(
-                    f"Invalid expense_date '{exp_date_str}' for {app_id}. "
-                    "Expected YYYY-MM-DD."
+                    f"Invalid expense_date '{exp_date_str}' for {app_id}. Expected YYYY-MM-DD."
                 ) from exc
             expenses.append(
                 {
@@ -171,9 +166,7 @@ def evaluate_batch_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
         payload = {
             "business_name": str(first_row["business_name"]).strip(),
-            "nys_registered_business": parse_bool(
-                first_row["nys_registered_business"]
-            ),
+            "nys_registered_business": parse_bool(first_row["nys_registered_business"]),
             "fte_count": int(float(first_row["fte_count"])),
             "gross_receipts": float(first_row["gross_receipts"]),
             "expenses": expenses,
@@ -195,9 +188,7 @@ def evaluate_batch_dataframe(df: pd.DataFrame) -> pd.DataFrame:
                 "expense_count": len(expenses),
                 "total_submitted_expenses": total_submitted,
                 "status": result["status"],
-                "calculated_eligible_expenses": result[
-                    "calculated_eligible_expenses"
-                ],
+                "calculated_eligible_expenses": result["calculated_eligible_expenses"],
                 "reason_codes": " | ".join(result["reasons"]),
                 "reasons_list": result["reasons"],
             }
@@ -222,46 +213,42 @@ def summarize_by_county(results_df: pd.DataFrame) -> pd.DataFrame:
             ]
         )
 
-    status_counts = (
-        results_df.pivot_table(
-            index=["county", "region"],
-            columns="status",
-            values="application_id",
-            aggfunc="count",
-            fill_value=0,
-        )
-        .reset_index()
-    )
+    status_counts = results_df.pivot_table(
+        index=["county", "region"],
+        columns="status",
+        values="application_id",
+        aggfunc="count",
+        fill_value=0,
+    ).reset_index()
     for status in STATUS_ORDER:
         if status not in status_counts.columns:
             status_counts[status] = 0
 
-    totals = (
-        results_df.groupby(["county", "region"], as_index=False)
-        .agg(
-            total_applications=("application_id", "count"),
-            total_eligible_expenses=("calculated_eligible_expenses", "sum"),
-        )
+    totals = results_df.groupby(["county", "region"], as_index=False).agg(
+        total_applications=("application_id", "count"),
+        total_eligible_expenses=("calculated_eligible_expenses", "sum"),
     )
     summary = totals.merge(status_counts, on=["county", "region"], how="left")
     summary["approval_rate_pct"] = (
         summary["Approved"] / summary["total_applications"] * 100.0
     ).round(1)
 
-    return summary[
-        [
-            "county",
-            "region",
-            "total_applications",
-            "Approved",
-            "Manual Review",
-            "Denied",
-            "approval_rate_pct",
-            "total_eligible_expenses",
+    return (
+        summary[
+            [
+                "county",
+                "region",
+                "total_applications",
+                "Approved",
+                "Manual Review",
+                "Denied",
+                "approval_rate_pct",
+                "total_eligible_expenses",
+            ]
         ]
-    ].sort_values(
-        by=["total_eligible_expenses", "total_applications"], ascending=False
-    ).reset_index(drop=True)
+        .sort_values(by=["total_eligible_expenses", "total_applications"], ascending=False)
+        .reset_index(drop=True)
+    )
 
 
 def summarize_by_region(results_df: pd.DataFrame) -> pd.DataFrame:
@@ -279,45 +266,41 @@ def summarize_by_region(results_df: pd.DataFrame) -> pd.DataFrame:
             ]
         )
 
-    status_counts = (
-        results_df.pivot_table(
-            index="region",
-            columns="status",
-            values="application_id",
-            aggfunc="count",
-            fill_value=0,
-        )
-        .reset_index()
-    )
+    status_counts = results_df.pivot_table(
+        index="region",
+        columns="status",
+        values="application_id",
+        aggfunc="count",
+        fill_value=0,
+    ).reset_index()
     for status in STATUS_ORDER:
         if status not in status_counts.columns:
             status_counts[status] = 0
 
-    totals = (
-        results_df.groupby("region", as_index=False)
-        .agg(
-            total_applications=("application_id", "count"),
-            total_eligible_expenses=("calculated_eligible_expenses", "sum"),
-        )
+    totals = results_df.groupby("region", as_index=False).agg(
+        total_applications=("application_id", "count"),
+        total_eligible_expenses=("calculated_eligible_expenses", "sum"),
     )
     summary = totals.merge(status_counts, on="region", how="left")
     summary["approval_rate_pct"] = (
         summary["Approved"] / summary["total_applications"] * 100.0
     ).round(1)
 
-    return summary[
-        [
-            "region",
-            "total_applications",
-            "Approved",
-            "Manual Review",
-            "Denied",
-            "approval_rate_pct",
-            "total_eligible_expenses",
+    return (
+        summary[
+            [
+                "region",
+                "total_applications",
+                "Approved",
+                "Manual Review",
+                "Denied",
+                "approval_rate_pct",
+                "total_eligible_expenses",
+            ]
         ]
-    ].sort_values(
-        by=["total_eligible_expenses", "total_applications"], ascending=False
-    ).reset_index(drop=True)
+        .sort_values(by=["total_eligible_expenses", "total_applications"], ascending=False)
+        .reset_index(drop=True)
+    )
 
 
 def build_audit_report_csv(results_df: pd.DataFrame) -> str:
@@ -342,15 +325,9 @@ def build_audit_report_csv(results_df: pd.DataFrame) -> str:
 
 def build_audit_report_json(results_df: pd.DataFrame) -> str:
     """Serialize evaluated compliance results to a structured JSON audit report."""
-    status_counts = (
-        results_df["status"].value_counts().to_dict()
-        if not results_df.empty
-        else {}
-    )
+    status_counts = results_df["status"].value_counts().to_dict() if not results_df.empty else {}
     total_eligible = (
-        float(results_df["calculated_eligible_expenses"].sum())
-        if not results_df.empty
-        else 0.0
+        float(results_df["calculated_eligible_expenses"].sum()) if not results_df.empty else 0.0
     )
 
     applications: List[Dict[str, Any]] = []
@@ -361,27 +338,21 @@ def build_audit_report_json(results_df: pd.DataFrame) -> str:
                 "business_name": row["business_name"],
                 "county": row["county"],
                 "region": row["region"],
-                "nys_registered_business": bool(
-                    row["nys_registered_business"]
-                ),
+                "nys_registered_business": bool(row["nys_registered_business"]),
                 "fte_count": int(row["fte_count"]),
                 "gross_receipts": float(row["gross_receipts"]),
                 "expense_count": int(row["expense_count"]),
-                "total_submitted_expenses": float(
-                    row["total_submitted_expenses"]
-                ),
+                "total_submitted_expenses": float(row["total_submitted_expenses"]),
                 "status": row["status"],
-                "calculated_eligible_expenses": float(
-                    row["calculated_eligible_expenses"]
-                ),
+                "calculated_eligible_expenses": float(row["calculated_eligible_expenses"]),
                 "reason_codes": list(row["reasons_list"]),
             }
         )
 
     payload = {
-        "report_generated_utc": datetime.datetime.now(
-            datetime.timezone.utc
-        ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "report_generated_utc": datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
         "program": "NY ESD COVID-19 Capital Costs Tax Credit Program",
         "statutory_parameters": {
             "program_start_date": PROGRAM_START_DATE.isoformat(),

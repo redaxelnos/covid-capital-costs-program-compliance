@@ -102,7 +102,9 @@ def _extract_valid_expenses(edited_df: pd.DataFrame) -> Tuple[List[Dict[str, Any
         if pd.isna(raw_desc) and pd.isna(raw_amt) and pd.isna(raw_date):
             continue
         if pd.isna(raw_amt) or pd.isna(raw_date):
-            warnings.append(f"Row {idx + 1} is incomplete and was skipped (amount and date are required).")
+            warnings.append(
+                f"Row {idx + 1} is incomplete and was skipped (amount and date are required)."
+            )
             continue
 
         description = str(raw_desc).strip() if not pd.isna(raw_desc) else f"Expense #{idx + 1}"
@@ -114,7 +116,9 @@ def _extract_valid_expenses(edited_df: pd.DataFrame) -> Tuple[List[Dict[str, Any
         try:
             datetime.datetime.strptime(date_str, "%Y-%m-%d")
         except ValueError:
-            warnings.append(f"Row {idx + 1} has an invalid date '{date_str}' (expected YYYY-MM-DD).")
+            warnings.append(
+                f"Row {idx + 1} has an invalid date '{date_str}' (expected YYYY-MM-DD)."
+            )
             continue
 
         expenses.append(
@@ -133,7 +137,9 @@ def _render_status_banner(status: str) -> None:
     if status == "Approved":
         st.success("Compliance Determination: **APPROVED** — Meets all statutory criteria.")
     elif status == "Manual Review":
-        st.warning("Compliance Determination: **MANUAL REVIEW** — Requires statutory exception review.")
+        st.warning(
+            "Compliance Determination: **MANUAL REVIEW** — Requires statutory exception review."
+        )
     else:
         st.error("Compliance Determination: **DENIED** — Fails one or more statutory thresholds.")
 
@@ -289,7 +295,9 @@ def _load_batch_input() -> pd.DataFrame:
     return pd.read_csv(uploaded_file)
 
 
-def _render_batch_charts(results_df: pd.DataFrame, county_summary: pd.DataFrame, region_summary: pd.DataFrame) -> None:
+def _render_batch_charts(
+    results_df: pd.DataFrame, county_summary: pd.DataFrame, region_summary: pd.DataFrame
+) -> None:
     """Render interactive county-level and regional compliance summary charts."""
     status_by_county = (
         results_df.groupby(["county", "status"], as_index=False)
@@ -367,7 +375,9 @@ def render_batch_analysis_tab() -> None:
 
     raw_df = _load_batch_input()
     if raw_df.empty:
-        st.info("Upload a CSV file above or switch to the bundled synthetic dataset to view batch analytics.")
+        st.info(
+            "Upload a CSV file above or switch to the bundled synthetic dataset to view batch analytics."
+        )
         return
 
     try:
@@ -405,8 +415,12 @@ def render_batch_analysis_tab() -> None:
             "county": "County",
             "region": "NY ESD Region",
             "total_applications": "Applications",
-            "approval_rate_pct": st.column_config.NumberColumn("Approval Rate (%)", format="%.1f%%"),
-            "total_eligible_expenses": st.column_config.NumberColumn("Eligible Capital Costs", format="$%,.2f"),
+            "approval_rate_pct": st.column_config.NumberColumn(
+                "Approval Rate (%)", format="%.1f%%"
+            ),
+            "total_eligible_expenses": st.column_config.NumberColumn(
+                "Eligible Capital Costs", format="$%,.2f"
+            ),
         },
     )
 
@@ -443,8 +457,12 @@ def render_batch_analysis_tab() -> None:
         hide_index=True,
         column_config={
             "gross_receipts": st.column_config.NumberColumn("Gross Receipts", format="$%,.2f"),
-            "total_submitted_expenses": st.column_config.NumberColumn("Submitted Expenses", format="$%,.2f"),
-            "calculated_eligible_expenses": st.column_config.NumberColumn("Eligible Costs", format="$%,.2f"),
+            "total_submitted_expenses": st.column_config.NumberColumn(
+                "Submitted Expenses", format="$%,.2f"
+            ),
+            "calculated_eligible_expenses": st.column_config.NumberColumn(
+                "Eligible Costs", format="$%,.2f"
+            ),
         },
     )
 
