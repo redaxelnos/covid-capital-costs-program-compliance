@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,3 +46,23 @@ jobs:
       - name: Test with pytest
         run: |
           pytest -v
+    - uses: actions/checkout@v4
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install ruff==0.17.6 flake8 pytest
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Lint and format check with Ruff
+      run: |
+        ruff check .
+        ruff format --check .
+    - name: Lint with flake8
+      run: |
+        flake8 . --count --max-complexity=10 --max-line-length=127 --show-source --statistics
+    - name: Test with pytest
+      run: |
+        pytest || [ $? -eq 5 ]

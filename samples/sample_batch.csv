@@ -1,0 +1,6 @@
+applicant_id,business_name,tax_id,nys_registered_business,fte_count,gross_receipts,expense_description,expense_amount,expense_date
+CSV-2001,Main Street Cafe LLC,11-2233445,true,12,850000.00,HVAC Air Purifier Installation,3500.00,2021-08-15
+CSV-2001,Main Street Cafe LLC,11-2233445,true,12,850000.00,Outdoor Dining Structural Setup,5000.00,2021-04-10
+CSV-2002,Syracuse Auto Repair,22-3344556,false,18,650000.00,Ventilation Upgrade,4200.00,2021-06-20
+CSV-2003,Buffalo Roasters,33-4455667,true,9,500000.00,Sanitizing Station,not-a-number,2021-07-01
+CSV-2004,Albany Dental Studio,44-5566778,true,15,980000.00,Air Filtration System,3100.00,2021-13-45
