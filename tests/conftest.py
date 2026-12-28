@@ -1,3 +1,7 @@
+"""Ensure the repository root is importable when invoking bare `pytest`."""
+
+import sys
+from pathlib import Path
 """Pytest configuration ensuring the repository root is importable."""
 
 import sys
