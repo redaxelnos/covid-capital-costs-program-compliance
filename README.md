@@ -74,8 +74,16 @@ result = validate_application(
         "fte_count": 12,
         "gross_receipts": 850000.00,
         "expenses": [
-            {"description": "HVAC Air Purifier Installation", "amount": 3500.00, "date": "2021-08-15"},
-            {"description": "Outdoor Dining Structural Setup", "amount": 5000.00, "date": "2021-04-10"},
+            {
+                "description": "HVAC Air Purifier Installation",
+                "amount": 3500.00,
+                "date": "2021-08-15",
+            },
+            {
+                "description": "Outdoor Dining Structural Setup",
+                "amount": 5000.00,
+                "date": "2021-04-10",
+            },
         ],
     }
 )

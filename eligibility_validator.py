@@ -46,7 +46,8 @@ def validate_application(applicant_data):
     if total_expenses < MIN_QUALIFYING_EXPENSE:
         status = "Denied"
         reasons.append(
-            f"Total qualifying expenses (${total_expenses:,.2f}) are below the ${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
+            f"Total qualifying expenses (${total_expenses:,.2f}) are below "
+            f"the ${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
         )
 
     # 4. Check Expense Date Range Compliance
