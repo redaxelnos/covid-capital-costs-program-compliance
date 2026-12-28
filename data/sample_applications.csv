@@ -1,0 +1,43 @@
+application_id,business_name,county,region,nys_registered_business,fte_count,gross_receipts,expense_description,expense_amount,expense_date
+APP-0001,Hudson Harbor Roasters LLC,New York,New York City,True,18,1120000.00,Commercial HEPA Air Filtration System,6800.00,2021-05-14
+APP-0001,Hudson Harbor Roasters LLC,New York,New York City,True,18,1120000.00,Touchless POS & Ordering Kiosks,4200.00,2021-06-02
+APP-0002,Brooklyn Heights Bakery Co.,Kings,New York City,True,24,1480000.00,Outdoor Dining Structural Enclosure,12500.00,2021-04-18
+APP-0003,Astoria Community Dental PC,Queens,New York City,True,11,940000.00,Negative Pressure Ventilation Upgrade,18400.00,2021-09-22
+APP-0004,Pelham Bay Auto Service Inc.,Bronx,New York City,True,9,620000.00,Plexiglass Reception & Bay Barriers,3100.00,2021-07-11
+APP-0005,Harlem Corner Market LLC,New York,New York City,True,6,410000.00,Sanitizing Stations & Signage,1450.00,2021-08-05
+APP-0006,Midtown Logistics Group Inc.,New York,New York City,True,115,2350000.00,Warehouse Air Purification Units,15200.00,2021-10-12
+APP-0007,Park Slope Fitness Studio LLC,Kings,New York City,True,14,780000.00,UV-C HVAC Duct Sanitization,9600.00,2020-11-20
+APP-0008,Flushing Noodle House Corp.,Queens,New York City,True,19,1190000.00,Patio Heaters & Weatherproof Partitioning,7400.00,2022-02-15
+APP-0009,Staten Island Hardware Supply,Richmond,New York City,True,8,530000.00,Contactless Checkout Terminal Upgrade,2850.00,2022-04-09
+APP-0010,Garden City Bistro LLC,Nassau,Long Island,True,32,1950000.00,Outdoor Dining Pavilion & Lighting,21000.00,2021-05-30
+APP-0011,Patchogue Marine Services Inc.,Suffolk,Long Island,True,22,1620000.00,Ventilation & Customer Waiting Partitions,8900.00,2021-11-04
+APP-0012,Montauk Coastal Inn LLC,Suffolk,Long Island,True,45,2780000.00,Guestroom Air Purifier Fleet,14200.00,2021-06-19
+APP-0013,Hempstead Family Pharmacy,Nassau,Long Island,True,12,1310000.00,Drive-Thru Window Retrofitting,11300.00,2022-03-17
+APP-0014,White Plains Physical Therapy,Westchester,Mid-Hudson,True,16,1050000.00,Treatment Room Air Exchange Upgrade,13800.00,2021-08-23
+APP-0015,Beacon Riverfront Books LLC,Dutchess,Mid-Hudson,True,5,295000.00,HEPA Filtration & Acrylic Counter Shields,2600.00,2021-03-12
+APP-0016,Kingston Craft Creamery Inc.,Ulster,Mid-Hudson,True,10,540000.00,Walk-Up Service Window Construction,9200.00,2022-05-06
+APP-0017,Yonkers Precision Printing,Westchester,Mid-Hudson,False,15,870000.00,Workspace Divider Walls,5400.00,2021-09-10
+APP-0018,Newburgh Cafe & Catering LLC,Orange,Mid-Hudson,True,13,690000.00,Outdoor Tent & Thermal Screening Kiosk,6100.00,2023-02-14
+APP-0019,Albany Capitol Tavern LLC,Albany,Capital Region,True,28,1540000.00,HVAC Bi-Polar Ionization System,16500.00,2021-06-28
+APP-0019,Albany Capitol Tavern LLC,Albany,Capital Region,True,28,1540000.00,Outdoor Courtyard Seating Barriers,4300.00,2021-07-15
+APP-0020,Saratoga Wellness Spa Inc.,Saratoga,Capital Region,True,17,980000.00,Medical-Grade Air Scrubbers,7900.00,2021-12-03
+APP-0021,Troy Foundry Coffee Co.,Rensselaer,Capital Region,True,7,380000.00,Touchless Restroom Fixtures,2300.00,2022-01-21
+APP-0022,Schenectady Tech Repair LLC,Albany,Capital Region,True,4,210000.00,Countertop Sneeze Guards,1200.00,2021-04-27
+APP-0023,Buffalo Waterfront Grill Inc.,Erie,Western NY,True,38,2150000.00,All-Season Patio Structure,24500.00,2021-07-08
+APP-0024,Amherst Childcare Center LLC,Erie,Western NY,True,26,1240000.00,Classroom Air Purification & Handwash Stations,11750.00,2021-09-01
+APP-0025,Jamestown Woodworking Co.,Chautauqua,Western NY,True,14,760000.00,Shop Floor Ventilation Expansion,8400.00,2022-06-11
+APP-0026,Niagara Falls Tour Shuttle,Erie,Western NY,True,104,2100000.00,Fleet Partitioning & Air Filters,19000.00,2021-05-19
+APP-0027,Rochester Optical Studio PC,Monroe,Finger Lakes,True,15,1120000.00,Exam Room HEPA Retrofit,6700.00,2021-10-05
+APP-0028,Canandaigua Lakeside Bistro,Monroe,Finger Lakes,True,21,1390000.00,Heated Outdoor Decking & Partitions,14600.00,2022-04-29
+APP-0029,Geneva Vineyard Tasting Room,Monroe,Finger Lakes,True,9,610000.00,Outdoor Pavilion Weatherproofing,5800.00,2023-01-18
+APP-0030,Syracuse Salt City Diner LLC,Onondaga,Central NY,True,23,1280000.00,Dining Room Partitioning & HVAC Upgrade,13200.00,2021-08-14
+APP-0031,Liverpool Pediatric Clinic PC,Onondaga,Central NY,True,19,1680000.00,Isolation Waiting Room Retrofit,17900.00,2022-03-04
+APP-0032,Skaneateles Boutique Hotel,Onondaga,Central NY,True,35,2910000.00,Lobby Air Filtration Overhaul,12100.00,2021-11-12
+APP-0033,Ithaca Commons Bookstore LLC,Tompkins,Southern Tier,True,8,470000.00,Entryway Air Curtain & Contactless POS,4950.00,2021-05-03
+APP-0034,Binghamton Valley Bakery Inc.,Broome,Southern Tier,True,12,640000.00,Walk-Up Service Counter & Barriers,6300.00,2022-07-22
+APP-0035,Corning Glassworks Gallery,Broome,Southern Tier,True,6,315000.00,Touchless Ticketing Kiosk,3400.00,2020-12-15
+APP-0036,Utica Mohawk Valley Deli LLC,Oneida,Mohawk Valley,True,11,590000.00,Ventilation Hood & Customer Shields,7100.00,2021-09-29
+APP-0037,Rome Industrial Supply Co.,Oneida,Mohawk Valley,False,20,1450000.00,Showroom Protective Dividers,4800.00,2022-02-08
+APP-0038,Canton North Country Outfitters,St. Lawrence,North Country,True,9,510000.00,Air Filtration & Curbside Pickup Locker,5600.00,2021-10-19
+APP-0039,Plattsburgh Harbor Marina LLC,Clinton,North Country,True,14,820000.00,Customer Lounge Ventilation Retrofit,8250.00,2022-08-03
+APP-0040,Potsdam Campus Coffee LLC,St. Lawrence,North Country,True,5,240000.00,Outdoor Seating Shelters,3900.00,2022-12-31

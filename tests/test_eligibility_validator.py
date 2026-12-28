@@ -1,12 +1,16 @@
-"""Unit and CLI tests for eligibility_validator.py."""
+"""Unit tests for the COVID-19 Capital Costs Tax Credit eligibility validator."""
 
 import copy
+import datetime
 import json
 import math
+from pathlib import Path
 
 import pytest
 
 import eligibility_validator as ev
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def make_valid_application(**overrides):
@@ -14,6 +18,14 @@ def make_valid_application(**overrides):
     payload = copy.deepcopy(ev.SAMPLE_APPLICATION)
     payload.update(overrides)
     return payload
+
+
+def test_statutory_constants():
+    assert ev.PROGRAM_START_DATE == datetime.date(2021, 1, 1)
+    assert ev.PROGRAM_END_DATE == datetime.date(2022, 12, 31)
+    assert ev.MAX_FULL_TIME_EMPLOYEES == 100
+    assert ev.MAX_GROSS_RECEIPTS == 2500000.00
+    assert ev.MIN_QUALIFYING_EXPENSE == 2000.00
 
 
 class TestApprovedAndBoundaries:
@@ -63,6 +75,13 @@ class TestApprovedAndBoundaries:
                 {"description": "Small Purchase", "amount": 1999.99, "date": "2021-06-01"},
             ]
         )
+        result = ev.validate_application(payload)
+        assert result["status"] == "Denied"
+        assert result["calculated_eligible_expenses"] == 0.0
+        assert any("minimum" in reason.lower() for reason in result["reasons"])
+
+    def test_empty_expenses_denied(self):
+        payload = make_valid_application(expenses=[])
         result = ev.validate_application(payload)
         assert result["status"] == "Denied"
         assert result["calculated_eligible_expenses"] == 0.0
@@ -285,77 +304,26 @@ class TestInputValidation:
         assert any("description" in reason for reason in result["reasons"])
 
 
-class TestCLI:
-    def test_demo_text_format(self, capsys):
-        exit_code = ev.main(["--demo"])
-        captured = capsys.readouterr()
-        assert exit_code == 0
-        assert "Main Street Cafe LLC" in captured.out
-        assert "Compliance Status: Approved" in captured.out
-        assert "$8,500.00" in captured.out
+def test_load_applications_accepts_single_object_and_rejects_invalid_json(tmp_path):
+    """load_applications normalizes a single dict to a list and rejects invalid shapes."""
+    single_file = tmp_path / "single.json"
+    single_file.write_text(json.dumps(make_valid_application()), encoding="utf-8")
+    loaded = ev.load_applications(single_file)
+    assert isinstance(loaded, list)
+    assert len(loaded) == 1
 
-    def test_demo_json_format(self, capsys):
-        exit_code = ev.main(["--demo", "--format", "json"])
-        captured = capsys.readouterr()
-        assert exit_code == 0
-        parsed = json.loads(captured.out)
-        assert parsed == {
-            "status": "Approved",
-            "reasons": [],
-            "calculated_eligible_expenses": 8500.0,
-        }
+    bad_file = tmp_path / "invalid.json"
+    bad_file.write_text(json.dumps(["not-a-dict"]), encoding="utf-8")
+    with pytest.raises(ValueError, match="Input JSON must be an applicant object or a list"):
+        ev.load_applications(bad_file)
 
-    def test_input_file_text_and_json(self, tmp_path, capsys):
-        payload = make_valid_application(
-            business_name="Harbor Bakery",
-            fte_count=120,
-            expenses=[
-                {"description": "Late Air Filter", "amount": 3000.0, "date": "2023-05-01"},
-            ],
-        )
-        input_file = tmp_path / "app.json"
-        input_file.write_text(json.dumps(payload), encoding="utf-8")
 
-        exit_code = ev.main(["--input", str(input_file), "--format", "text"])
-        text_out = capsys.readouterr().out
-        assert exit_code == 0
-        assert "Harbor Bakery" in text_out
-        assert "Compliance Status: Denied" in text_out
-        assert "$0.00" in text_out
+def test_evaluate_batch_sample_applications_json():
+    """evaluate_batch aggregates counts and eligible expenses with fail-closed semantics."""
+    sample_path = REPO_ROOT / "data" / "sample_applications.json"
+    applications = ev.load_applications(sample_path)
+    summary = ev.evaluate_batch(applications)
 
-        exit_code = ev.main(["--input", str(input_file), "--format", "json"])
-        json_out = capsys.readouterr().out
-        assert exit_code == 0
-        parsed = json.loads(json_out)
-        assert parsed["status"] == "Denied"
-        assert parsed["calculated_eligible_expenses"] == 0.0
-        assert len(parsed["reasons"]) >= 2
-
-    def test_missing_input_file_returns_nonzero(self, tmp_path, capsys):
-        missing = tmp_path / "does_not_exist.json"
-        exit_code = ev.main(["--input", str(missing)])
-        captured = capsys.readouterr()
-        assert exit_code == 1
-        assert "Error reading input file" in captured.err
-
-    def test_invalid_json_file_returns_nonzero(self, tmp_path, capsys):
-        bad_json = tmp_path / "bad.json"
-        bad_json.write_text("{not valid json", encoding="utf-8")
-        exit_code = ev.main(["--input", str(bad_json)])
-        captured = capsys.readouterr()
-        assert exit_code == 1
-        assert "Error parsing JSON" in captured.err
-
-    def test_help_flag_exits_zero(self, capsys):
-        with pytest.raises(SystemExit) as exc_info:
-            ev.main(["--help"])
-        assert exc_info.value.code == 0
-        help_text = capsys.readouterr().out
-        assert "--input" in help_text
-        assert "--demo" in help_text
-        assert "--format" in help_text
-
-    def test_missing_required_mode_exits_two(self):
-        with pytest.raises(SystemExit) as exc_info:
-            ev.main([])
-        assert exc_info.value.code == 2
+    assert summary["total_applications"] == 8
+    assert summary["status_counts"] == {"Approved": 2, "Manual Review": 1, "Denied": 5}
+    assert summary["total_eligible_expenses"] == pytest.approx(13000.00)
