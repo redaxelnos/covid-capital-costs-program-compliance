@@ -1,0 +1,65 @@
+[
+  {
+    "applicant_id": "APP-1001",
+    "business_name": "Main Street Cafe LLC",
+    "tax_id": "12-3456789",
+    "nys_registered_business": true,
+    "fte_count": 12,
+    "gross_receipts": 850000.00,
+    "expenses": [
+      {
+        "description": "HVAC Air Purifier Installation",
+        "amount": 3500.00,
+        "date": "2021-08-15"
+      },
+      {
+        "description": "Outdoor Dining Structural Setup",
+        "amount": 5000.00,
+        "date": "2021-04-10"
+      }
+    ]
+  },
+  {
+    "applicant_id": "APP-1002",
+    "business_name": "Empire Logistics Corp",
+    "tax_id": "98-7654321",
+    "nys_registered_business": true,
+    "fte_count": 145,
+    "gross_receipts": 1900000.00,
+    "expenses": [
+      {
+        "description": "Touchless Entry Doors",
+        "amount": 6000.00,
+        "date": "2020-11-01"
+      }
+    ]
+  },
+  {
+    "applicant_id": "APP-1003",
+    "business_name": "Hudson Valley Bakery",
+    "nys_registered_business": true,
+    "fte_count": 8,
+    "gross_receipts": 420000.00,
+    "expenses": [
+      {
+        "description": "Plexiglass Service Barriers",
+        "amount": 2750.00,
+        "date": "2021-13-45"
+      }
+    ]
+  },
+  {
+    "applicant_id": "APP-1004",
+    "business_name": "Finger Lakes Books",
+    "nys_registered_business": true,
+    "fte_count": 5,
+    "gross_receipts": 310000.00,
+    "expenses": [
+      {
+        "description": "HEPA Filter Units",
+        "amount": 2400.00,
+        "date": "2023-02-15"
+      }
+    ]
+  }
+]

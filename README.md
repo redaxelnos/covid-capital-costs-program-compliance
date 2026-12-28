@@ -150,7 +150,11 @@ Administered via a centralized SaaS platform, this initiative provided financial
 
 | Path | Description |
 | --- | --- |
-| `eligibility_validator.py` | Sample Python framework demonstrating how statutory business rules (FTE caps, gross receipts limits, qualifying expense minimums, statutory date ranges, and NYS registration) are translated into programmatic validation checks. |
+| `eligibility_validator.py` | Python eligibility validation library and batch CLI screening runner with externalized rule loading and structured CSV/JSON audit export. |
+| `config/ny_esd_rules.json` | Versioned default NY ESD statutory rule configuration (employee cap, gross receipts cap, minimum qualifying expense, and qualifying date window). |
+| `samples/sample_batch.json` & `samples/sample_batch.csv` | Sample cohort input files for testing batch screening and audit exports. |
+| `test_eligibility_validator.py` | Core unit tests for `validate_application` statutory rule checks. |
+| `tests/test_batch_cli_screening.py` | Automated unit tests covering rule validation, malformed input handling, decision precedence, batch ingestion, and CLI audit export. |
 | `/docs/compliance_matrix.md` | *(Placeholder)* Documentation of the policy-to-product translation mapping. |
 | `/analysis/spatial_distribution.ipynb` | *(Placeholder)* Jupyter notebook demonstrating GIS heat-mapping of fund distribution across NY counties. |
 
@@ -165,20 +169,15 @@ git clone https://github.com/redaxelnos/covid-capital-costs-program-compliance.g
 cd covid-capital-costs-program-compliance
 ```
 
-### Run the Eligibility Validator
-Execute the built-in sample application check directly with Python:
+### Run the Eligibility Validator (Batch CLI)
+Run batch eligibility screening using only the Python standard library:
 
 ```bash
-python3 eligibility_validator.py
+python3 eligibility_validator.py --input samples/sample_batch.json --output-dir audit_exports
+python3 eligibility_validator.py --input samples/sample_batch.csv --rules config/ny_esd_rules.json --output-dir audit_exports
 ```
 
-Expected output:
-
-```text
-Analyzing Application for: Main Street Cafe LLC
-Compliance Status: Approved
-Total Eligible Capital Costs: $8,500.00
-```
+Each run validates the JSON rule configuration at startup, screens every record (routing malformed dates or invalid fields to `Manual Review` without crashing the batch and preserving `Denied` precedence over `Manual Review`), prints a PII-free cohort summary to stdout, and writes timestamped CSV and JSON audit files to the output directory.
 
 You can also import `validate_application` in your own Python scripts:
 
