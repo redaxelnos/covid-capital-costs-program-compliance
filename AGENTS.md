@@ -14,6 +14,14 @@ If `flake8` is not installed locally, install it with:
 python3 -m pip install flake8
 ```
 
+## Local Tests
+
+Run the unit test suite with `pytest`:
+
+```bash
+pytest
+```
+
 ## Local Script Verification
 
 Run the eligibility validator script to verify sample output:
