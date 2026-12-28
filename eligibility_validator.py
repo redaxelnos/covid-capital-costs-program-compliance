@@ -157,6 +157,23 @@ def _parse_bool(value: Any) -> Optional[bool]:
     return None
 
 
+def _parse_rule_date_window(raw_rules: Dict[str, Any]) -> Tuple[datetime.date, datetime.date]:
+    """Validate and return (program_start_date, program_end_date) from raw rule config."""
+    start_date = _parse_iso_date(raw_rules["program_start_date"])
+    if start_date is None:
+        raise RuleConfigError("Rule 'program_start_date' must be a valid YYYY-MM-DD date.")
+
+    end_date = _parse_iso_date(raw_rules["program_end_date"])
+    if end_date is None:
+        raise RuleConfigError("Rule 'program_end_date' must be a valid YYYY-MM-DD date.")
+
+    if start_date > end_date:
+        raise RuleConfigError(
+            f"Rule 'program_start_date' ({start_date}) cannot be after 'program_end_date' ({end_date})."
+        )
+    return start_date, end_date
+
+
 def parse_rules_dict(raw_rules: Any) -> RuleConfig:
     """Validate a raw dictionary of statutory rules and return a RuleConfig."""
     if not isinstance(raw_rules, dict):
@@ -172,18 +189,7 @@ def parse_rules_dict(raw_rules: Any) -> RuleConfig:
     if not isinstance(rule_version, str) or not rule_version.strip():
         raise RuleConfigError("Rule 'rule_version' must be a non-empty string.")
 
-    start_date = _parse_iso_date(raw_rules["program_start_date"])
-    if start_date is None:
-        raise RuleConfigError("Rule 'program_start_date' must be a valid YYYY-MM-DD date.")
-
-    end_date = _parse_iso_date(raw_rules["program_end_date"])
-    if end_date is None:
-        raise RuleConfigError("Rule 'program_end_date' must be a valid YYYY-MM-DD date.")
-
-    if start_date > end_date:
-        raise RuleConfigError(
-            f"Rule 'program_start_date' ({start_date}) cannot be after 'program_end_date' ({end_date})."
-        )
+    start_date, end_date = _parse_rule_date_window(raw_rules)
 
     max_fte = _parse_non_negative_int(raw_rules["max_full_time_employees"])
     if max_fte is None or isinstance(raw_rules["max_full_time_employees"], str):
@@ -358,10 +364,7 @@ def _validate_single_expense(
         )
     elif not (rules.program_start_date <= exp_date <= rules.program_end_date):
         date_review = True
-        reasons.append(
-            f"Expense '{desc}' dated {exp_date} is outside the statutory timeframe "
-            f"({rules.program_start_date} to {rules.program_end_date})."
-        )
+        reasons.append(f"Expense '{desc}' dated {exp_date} is outside the statutory timeframe.")
 
     return amount, date_review
 
@@ -434,27 +437,6 @@ def validate_application(
     """
     active_rules = _coerce_rules(rules)
     timestamp_utc = _format_utc_timestamp(evaluated_at)
-    reasons = []
-    status = "Approved"
-
-    # 1. Check Business Size (Employee Count)
-    if applicant_data.get("fte_count", 0) > MAX_FULL_TIME_EMPLOYEES:
-        status = "Denied"
-        reasons.append(f"Exceeds maximum FTE limit of {MAX_FULL_TIME_EMPLOYEES}.")
-
-    # 2. Check Gross Receipts Limit
-    if applicant_data.get("gross_receipts", 0.0) > MAX_GROSS_RECEIPTS:
-        status = "Denied"
-        reasons.append(f"Exceeds gross receipts limit of ${MAX_GROSS_RECEIPTS:,.2f}.")
-
-    # 3. Check Qualifying Expenses
-    total_expenses = sum(item["amount"] for item in applicant_data.get("expenses", []))
-    if total_expenses < MIN_QUALIFYING_EXPENSE:
-        status = "Denied"
-        reasons.append(
-            f"Total qualifying expenses (${total_expenses:,.2f}) are below "
-            f"the ${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
-        )
 
     if not isinstance(applicant_data, dict):
         return {

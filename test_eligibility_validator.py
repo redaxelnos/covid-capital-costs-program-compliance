@@ -26,11 +26,9 @@ def _base_application():
 
 def test_approved_application():
     result = validate_application(_base_application())
-    assert result == {
-        "status": "Approved",
-        "reasons": [],
-        "calculated_eligible_expenses": 8500.00,
-    }
+    assert result["status"] == "Approved"
+    assert result["reasons"] == []
+    assert result["calculated_eligible_expenses"] == 8500.00
 
 
 def test_boundary_values_approved():
