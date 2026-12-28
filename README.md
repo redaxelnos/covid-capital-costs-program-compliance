@@ -1,7 +1,9 @@
 # COVID-19 Capital Costs Tax Credit Program: Compliance Validation Library & CLI
 
-**Author:** Alexander Morrison, MPP  
-**Role:** Program Strategy Manager / Policy Researcher  
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
+
+**Author:** Alexander Morrison, MPP
+**Role:** Program Strategy Manager / Policy Researcher
 **Policy Domain:** New York State (Empire State Development - NY ESD)
 
 ## Overview
@@ -18,13 +20,13 @@ docs/compliance_matrix.md          (Policy-to-code statutory rule mapping)
             ▼
 eligibility_validator.py           (Standard-library validation engine + batch CLI)
             │
-            ├──► data/sample_applications.json     (Synthetic anonymized applicant batch)
+            ├──► data/sample_applications.json       (Synthetic anonymized applicant batch)
             ├──► reports/sample_compliance_report.md (Reproducible Markdown summary report)
             └──► tests/test_eligibility_validator.py (Boundary & CLI pytest suite)
 ```
 
-- **Runtime Dependencies:** Python standard library only (`argparse`, `datetime`, `json`, `pathlib`). Compatible with Python 3.9, 3.10, and 3.11+.
-- **Test & Lint Tooling:** `pytest` and `flake8`, verified automatically via GitHub Actions (`.github/workflows/python-package.yml`).
+- **Runtime Dependencies:** Python standard library only (`argparse`, `datetime`, `json`, `pathlib`). Tested in CI on Python 3.10, 3.11, and 3.12.
+- **Test & Lint Tooling:** `pytest` and `ruff` (configured in `pyproject.toml` and `.pre-commit-config.yaml`), verified automatically via GitHub Actions (`.github/workflows/python-package.yml`).
 
 ## Repository Contents
 
@@ -35,7 +37,10 @@ eligibility_validator.py           (Standard-library validation engine + batch C
 | [`data/sample_applications.json`](data/sample_applications.json) | Bundled synthetic, anonymized batch dataset of 8 applicant scenarios covering approvals, boundary values, denials, and manual review triggers. |
 | [`reports/sample_compliance_report.md`](reports/sample_compliance_report.md) | Reproducible static compliance summary report generated from `data/sample_applications.json`. |
 | [`tests/test_eligibility_validator.py`](tests/test_eligibility_validator.py) | `pytest` unit test suite verifying statutory boundaries, defaults, batch aggregation, CLI output formats, and report reproducibility. |
-| [`.github/workflows/python-package.yml`](.github/workflows/python-package.yml) | GitHub Actions CI workflow running `flake8` and `pytest` across Python 3.9, 3.10, and 3.11. |
+| [`test_eligibility_validator.py`](test_eligibility_validator.py) | Root-level `pytest` unit tests covering core `validate_application` compliance scenarios. |
+| [`pyproject.toml`](pyproject.toml) | Ruff lint and formatting configuration. |
+| [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Pre-commit hook configuration for whitespace, YAML, merge-conflict, and Ruff checks. |
+| [`.github/workflows/python-package.yml`](.github/workflows/python-package.yml) | GitHub Actions CI workflow running `ruff` and `pytest` across Python 3.10, 3.11, and 3.12. |
 
 ## CLI Usage
 
@@ -82,6 +87,10 @@ result = validate_application(application)
 print(result["status"], result["calculated_eligible_expenses"])
 ```
 
+## Configuration & Secrets
+
+No API keys, database credentials, or environment variables are required to run `eligibility_validator.py`.
+
 ## Testing & Linting
 
 Run the test suite locally:
@@ -90,11 +99,11 @@ Run the test suite locally:
 pytest -v
 ```
 
-Run the same `flake8` checks executed in GitHub Actions:
+Run the same Ruff lint and formatting checks executed in GitHub Actions:
 
 ```bash
-flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+ruff check .
+ruff format --check .
 ```
 
 ## Data Governance & Disclaimer

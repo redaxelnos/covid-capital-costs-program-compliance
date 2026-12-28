@@ -38,17 +38,17 @@ def validate_application(applicant_data):
     status = "Approved"
 
     # 1. Check Business Size (Employee Count)
-    if applicant_data.get('fte_count', 0) > MAX_FULL_TIME_EMPLOYEES:
+    if applicant_data.get("fte_count", 0) > MAX_FULL_TIME_EMPLOYEES:
         status = "Denied"
         reasons.append(f"Exceeds maximum FTE limit of {MAX_FULL_TIME_EMPLOYEES}.")
 
     # 2. Check Gross Receipts Limit
-    if applicant_data.get('gross_receipts', 0.0) > MAX_GROSS_RECEIPTS:
+    if applicant_data.get("gross_receipts", 0.0) > MAX_GROSS_RECEIPTS:
         status = "Denied"
         reasons.append(f"Exceeds gross receipts limit of ${MAX_GROSS_RECEIPTS:,.2f}.")
 
     # 3. Check Qualifying Expenses
-    total_expenses = sum(item['amount'] for item in applicant_data.get('expenses', []))
+    total_expenses = sum(item["amount"] for item in applicant_data.get("expenses", []))
     if total_expenses < MIN_QUALIFYING_EXPENSE:
         status = "Denied"
         reasons.append(
@@ -57,21 +57,23 @@ def validate_application(applicant_data):
         )
 
     # 4. Check Expense Date Range Compliance
-    for expense in applicant_data.get('expenses', []):
-        exp_date = datetime.datetime.strptime(expense['date'], "%Y-%m-%d").date()
+    for expense in applicant_data.get("expenses", []):
+        exp_date = datetime.datetime.strptime(expense["date"], "%Y-%m-%d").date()
         if not (PROGRAM_START_DATE <= exp_date <= PROGRAM_END_DATE):
             status = "Manual Review"
-            reasons.append(f"Expense '{expense['description']}' dated {exp_date} is outside the statutory timeframe.")
+            reasons.append(
+                f"Expense '{expense['description']}' dated {exp_date} is outside the statutory timeframe."
+            )
 
     # 5. Require NYS Business Registration (State Compliance)
-    if not applicant_data.get('nys_registered_business', False):
+    if not applicant_data.get("nys_registered_business", False):
         status = "Denied"
         reasons.append("Applicant must be a registered business operating in New York State.")
 
     return {
         "status": status,
         "reasons": reasons,
-        "calculated_eligible_expenses": total_expenses if status != "Denied" else 0.0
+        "calculated_eligible_expenses": total_expenses if status != "Denied" else 0.0,
     }
 
 
@@ -90,7 +92,7 @@ def load_applications(input_path):
 
 def evaluate_batch(applications):
     """Evaluate a sequence of applicant payloads and aggregate summary metrics."""
-    status_counts = {status: 0 for status in STATUS_ORDER}
+    status_counts = dict.fromkeys(STATUS_ORDER, 0)
     results = []
     total_eligible_expenses = 0.0
 
@@ -100,13 +102,15 @@ def evaluate_batch(applications):
         status_counts[status] = status_counts.get(status, 0) + 1
         total_eligible_expenses += evaluation["calculated_eligible_expenses"]
 
-        results.append({
-            "application_id": applicant.get("application_id", f"APP-{index:03d}"),
-            "business_name": applicant.get("business_name", "Unnamed Applicant"),
-            "status": status,
-            "calculated_eligible_expenses": evaluation["calculated_eligible_expenses"],
-            "reasons": evaluation["reasons"],
-        })
+        results.append(
+            {
+                "application_id": applicant.get("application_id", f"APP-{index:03d}"),
+                "business_name": applicant.get("business_name", "Unnamed Applicant"),
+                "status": status,
+                "calculated_eligible_expenses": evaluation["calculated_eligible_expenses"],
+                "reasons": evaluation["reasons"],
+            }
+        )
 
     return {
         "total_applications": len(results),
@@ -130,8 +134,9 @@ def format_report_text(batch_summary):
         "=" * 60,
         f"Total Applications Evaluated: {batch_summary['total_applications']}",
     ]
-    for status in STATUS_ORDER:
-        lines.append(f"  {status}: {batch_summary['status_counts'].get(status, 0)}")
+    lines.extend(
+        f"  {status}: {batch_summary['status_counts'].get(status, 0)}" for status in STATUS_ORDER
+    )
     lines.append(f"Total Eligible Capital Costs: ${batch_summary['total_eligible_expenses']:,.2f}")
     lines.append("")
     lines.append("Application Results:")
@@ -143,8 +148,7 @@ def format_report_text(batch_summary):
         lines.append(f"  Eligible Capital Costs: ${item['calculated_eligible_expenses']:,.2f}")
         if item["reasons"]:
             lines.append("  Notices:")
-            for reason in item["reasons"]:
-                lines.append(f"   - {reason}")
+            lines.extend(f"   - {reason}" for reason in item["reasons"])
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

@@ -74,7 +74,9 @@ def test_gross_receipts_boundary_values(gross_receipts, expected_status, expecte
     assert result["status"] == expected_status
     assert result["calculated_eligible_expenses"] == pytest.approx(expected_eligible)
     if expected_status == "Denied":
-        assert f"Exceeds gross receipts limit of ${ev.MAX_GROSS_RECEIPTS:,.2f}." in result["reasons"]
+        assert (
+            f"Exceeds gross receipts limit of ${ev.MAX_GROSS_RECEIPTS:,.2f}." in result["reasons"]
+        )
     else:
         assert result["reasons"] == []
 
@@ -83,12 +85,24 @@ def test_gross_receipts_boundary_values(gross_receipts, expected_status, expecte
     ("expenses", "expected_status", "expected_eligible"),
     [
         (
-            [{"description": "Signage", "amount": ev.MIN_QUALIFYING_EXPENSE - 0.01, "date": "2021-05-01"}],
+            [
+                {
+                    "description": "Signage",
+                    "amount": ev.MIN_QUALIFYING_EXPENSE - 0.01,
+                    "date": "2021-05-01",
+                }
+            ],
             "Denied",
             0.0,
         ),
         (
-            [{"description": "Partition", "amount": ev.MIN_QUALIFYING_EXPENSE, "date": "2021-05-01"}],
+            [
+                {
+                    "description": "Partition",
+                    "amount": ev.MIN_QUALIFYING_EXPENSE,
+                    "date": "2021-05-01",
+                }
+            ],
             "Approved",
             ev.MIN_QUALIFYING_EXPENSE,
         ),
@@ -143,7 +157,9 @@ def test_expense_date_boundary_values(expense_date, expected_status):
     assert result["status"] == expected_status
     assert result["calculated_eligible_expenses"] == pytest.approx(3000.00)
     if expected_status == "Manual Review":
-        expected_msg = f"Expense 'HVAC Upgrade' dated {expense_date} is outside the statutory timeframe."
+        expected_msg = (
+            f"Expense 'HVAC Upgrade' dated {expense_date} is outside the statutory timeframe."
+        )
         assert expected_msg in result["reasons"]
     else:
         assert result["reasons"] == []
@@ -183,7 +199,10 @@ def test_nys_registration_checks(overrides, expected_status):
     assert result["status"] == expected_status
     if expected_status == "Denied":
         assert result["calculated_eligible_expenses"] == pytest.approx(0.0)
-        assert "Applicant must be a registered business operating in New York State." in result["reasons"]
+        assert (
+            "Applicant must be a registered business operating in New York State."
+            in result["reasons"]
+        )
     else:
         assert result["calculated_eligible_expenses"] == pytest.approx(2500.00)
         assert result["reasons"] == []
@@ -234,7 +253,9 @@ def test_evaluate_batch_and_cli_formats(tmp_path, capsys):
 
     # JSON format to output file
     json_out = tmp_path / "report.json"
-    assert ev.main(["--input", str(sample_path), "--format", "json", "--output", str(json_out)]) == 0
+    assert (
+        ev.main(["--input", str(sample_path), "--format", "json", "--output", str(json_out)]) == 0
+    )
     parsed = json.loads(json_out.read_text(encoding="utf-8"))
     assert parsed["status_counts"] == {"Approved": 2, "Manual Review": 2, "Denied": 4}
 
@@ -251,4 +272,6 @@ def test_checked_in_sample_report_matches_cli_output(tmp_path):
 
     assert exit_code == 0
     assert checked_in_report.exists()
-    assert generated_report.read_text(encoding="utf-8") == checked_in_report.read_text(encoding="utf-8")
+    assert generated_report.read_text(encoding="utf-8") == checked_in_report.read_text(
+        encoding="utf-8"
+    )
