@@ -1,22 +1,23 @@
 # AGENTS.md
 
-## Local Lint Check
+## Local Code Quality Checks
 
-Before committing or opening a pull request, run the exact `flake8` command enforced by `.github/workflows/python-package.yml`:
+Before committing or opening a pull request, run the exact lint, formatting, and pre-commit checks enforced by CI:
 
 ```bash
+ruff check .
+ruff format --check .
 flake8 . --count --max-complexity=10 --max-line-length=127 --show-source --statistics
+pre-commit run --all-files
 ```
 
-If `flake8` is not installed locally, install it with:
+To automatically apply Ruff formatting fixes locally:
 
 ```bash
-python3 -m pip install flake8
+ruff format .
 ```
 
-## Local Tests
-
-Run the unit test suite with `pytest`:
+To run the test suite:
 
 ```bash
 pytest
@@ -29,3 +30,8 @@ Run the eligibility validator script to verify sample output:
 ```bash
 python3 eligibility_validator.py
 ```
+
+## Standards
+
+- Ruff configuration is defined in `pyproject.toml` (pinned to `ruff==0.17.6` in CI and `.pre-commit-config.yaml`).
+- Do not disable lint rules, add `# noqa` suppressions for fixable issues, or mask failures with `--exit-zero`.
