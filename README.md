@@ -1,7 +1,7 @@
 # COVID-19 Capital Costs Tax Credit Program: Compliance & Distribution Platform
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
-![Python](https://img.shields.io/badge/Python-3.9%20%7C%203.10%20%7C%203.11-blue.svg)
+![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)
 
 - **Author:** Alexander Morrison, MPP
 - **Role:** Program Strategy Manager / Policy Researcher
@@ -15,7 +15,7 @@ Administered via a centralized SaaS platform, this initiative provided financial
 
 ## Live Demo
 
-This repository is a standalone Python compliance library and simulation script rather than a hosted web dashboard. See [Local Setup](#local-setup) below to run the eligibility validation engine and automated test suite locally.
+This repository is a standalone Python compliance library and simulation script rather than a hosted web dashboard. See [Local Setup & Usage](#local-setup--usage) below to run the eligibility validation engine and automated test suite locally.
 
 ## Project Scope & Methodologies
 
@@ -31,17 +31,25 @@ This repository is a standalone Python compliance library and simulation script 
 ### 3. Geographic & Fiscal Impact Analysis
 - Utilized GIS mapping and heat maps to visualize program reach and identify underserved rural and urban corridors.
 - Performed gap analysis on program distribution to assess cost efficiency and equitable allocation of state tax credit funds.
+- Built executive-level dashboards for government clients, providing real-time insights into fund depletion, application volume, and demographic impact.
 
 ## Repository Contents
 
-| File | Description |
+| Path | Description |
 | --- | --- |
 | `eligibility_validator.py` | Python compliance validation engine translating NY ESD statutory business rules into programmatic eligibility checks. |
-| `test_eligibility_validator.py` | Unit tests verifying approval, denial, and manual review decision paths. |
-| `requirements.txt` | Pinned development and CI dependencies (`flake8`, `pytest`). |
-| `.github/workflows/python-package.yml` | Automated GitHub Actions CI workflow running lint, import/compile checks, and `pytest`. |
+| `test_eligibility_validator.py` | Unit tests verifying approval, boundary, denial, and manual review decision paths. |
+| `requirements.txt` | Pinned development and CI dependencies (`ruff`, `pytest`). |
+| `pyproject.toml` | Ruff lint and formatting configuration. |
+| `.pre-commit-config.yaml` | Local pre-commit hooks for formatting, linting, and YAML/merge-conflict checks. |
+| `.github/workflows/python-package.yml` | Automated GitHub Actions CI workflow running Ruff lint/format checks, syntax/import checks, and `pytest`. |
 
-## Local Setup
+## Local Setup & Usage
+
+### Prerequisites
+- Python 3.9+ (runtime `eligibility_validator.py` uses only the Python standard library; `requirements.txt` provides pinned `ruff` and `pytest` for development and CI).
+
+### Installation
 
 ```bash
 git clone https://github.com/redaxelnos/covid-capital-costs-program-compliance.git
@@ -51,17 +59,56 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Run the sample eligibility check:
+### Run the Eligibility Validator
+
+Execute the built-in sample application check directly with Python:
 
 ```bash
-python eligibility_validator.py
+python3 eligibility_validator.py
 ```
 
-Run linting and unit tests:
+Expected output:
+
+```text
+Analyzing Application for: Main Street Cafe LLC
+Compliance Status: Approved
+Total Eligible Capital Costs: $8,500.00
+```
+
+You can also import `validate_application` in your own Python scripts:
+
+```python
+from eligibility_validator import validate_application
+
+result = validate_application(
+    {
+        "business_name": "Main Street Cafe LLC",
+        "nys_registered_business": True,
+        "fte_count": 12,
+        "gross_receipts": 850000.00,
+        "expenses": [
+            {
+                "description": "HVAC Air Purifier Installation",
+                "amount": 3500.00,
+                "date": "2021-08-15",
+            },
+            {
+                "description": "Outdoor Dining Structural Setup",
+                "amount": 5000.00,
+                "date": "2021-04-10",
+            },
+        ],
+    }
+)
+print(result["status"], result["calculated_eligible_expenses"])
+```
+
+### Run Linting, Formatting, and Unit Tests
 
 ```bash
-flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-pytest
+ruff check .
+ruff format --check .
+pytest -v
 ```
 
 ## Environment Variables & Secrets
@@ -72,6 +119,12 @@ No API keys, database credentials, or environment variables are required to run 
 
 - **New York State Empire State Development (NY ESD):** Statutory eligibility thresholds and program guidelines for the COVID-19 Capital Costs Tax Credit Program (2021–2022 qualifying period).
 - **Simulated Payloads:** All sample applications in `eligibility_validator.py` and `test_eligibility_validator.py` are synthetic for portfolio demonstration purposes. No proprietary client data, PII, or production SaaS source code is included.
+
+## Technologies & Skills
+
+- **Policy & Compliance:** Federal/State Regulatory Analysis, Statutory Translation, Audit Preparation.
+- **Data & Analytics:** GIS Mapping, Spatial Analysis, Heat Maps, Gap Analysis, Python (Pandas, GeoPandas).
+- **Product & Program Management:** SaaS Implementation, Agile/Waterfall methodologies, Executive Advisory, Stakeholder Liaison.
 
 ## License
 
