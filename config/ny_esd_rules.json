@@ -1,0 +1,9 @@
+{
+  "rule_version": "ny-esd-1.0.0",
+  "program_name": "NY ESD COVID-19 Capital Costs Tax Credit Program",
+  "program_start_date": "2021-01-01",
+  "program_end_date": "2022-12-31",
+  "max_full_time_employees": 100,
+  "max_gross_receipts": 2500000.0,
+  "min_qualifying_expense": 2000.0
+}
