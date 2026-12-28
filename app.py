@@ -1,0 +1,499 @@
+"""
+NY ESD COVID-19 Capital Costs Tax Credit Program - Interactive Compliance Simulator.
+
+Run locally with:
+    streamlit run app.py
+"""
+
+import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+from batch_evaluator import (
+    NY_COUNTY_TO_REGION,
+    STATUS_ORDER,
+    build_audit_report_csv,
+    build_audit_report_json,
+    evaluate_batch_dataframe,
+    resolve_region,
+    summarize_by_county,
+    summarize_by_region,
+)
+from eligibility_validator import (
+    MAX_FULL_TIME_EMPLOYEES,
+    MAX_GROSS_RECEIPTS,
+    MIN_QUALIFYING_EXPENSE,
+    PROGRAM_END_DATE,
+    PROGRAM_START_DATE,
+    validate_application,
+)
+
+SAMPLE_DATA_PATH = Path(__file__).resolve().parent / "data" / "sample_applications.csv"
+
+STATUS_COLORS = {
+    "Approved": "#2E7D32",
+    "Manual Review": "#ED6C02",
+    "Denied": "#D32F2F",
+}
+
+
+def configure_page() -> None:
+    """Configure Streamlit page metadata and sidebar statutory reference."""
+    st.set_page_config(
+        page_title="NY ESD COVID-19 Capital Costs Compliance Simulator",
+        page_icon="🏛️",
+        layout="wide",
+    )
+    st.title("NY ESD COVID-19 Capital Costs Tax Credit Simulator")
+    st.caption(
+        "Interactive statutory eligibility validator, NY county distribution analytics, "
+        "and audit report generator (synthetic demonstration data)."
+    )
+
+    with st.sidebar:
+        st.header("Statutory Parameters")
+        st.markdown(
+            f"- **Program Window:** `{PROGRAM_START_DATE.isoformat()}` to "
+            f"`{PROGRAM_END_DATE.isoformat()}`\n"
+            f"- **Max Full-Time Employees:** `{MAX_FULL_TIME_EMPLOYEES}` FTE\n"
+            f"- **Max Gross Receipts:** `${MAX_GROSS_RECEIPTS:,.2f}`\n"
+            f"- **Min Qualifying Expenses:** `${MIN_QUALIFYING_EXPENSE:,.2f}`\n"
+            "- **State Registration:** Required (NYS)"
+        )
+        st.divider()
+        st.info(
+            "All bundled data is synthetic and anonymized for portfolio demonstration. "
+            "No proprietary client records or real applicant PII are included."
+        )
+
+
+def _default_expenses_df() -> pd.DataFrame:
+    """Return initial sample itemized expenses for the single-applicant form."""
+    return pd.DataFrame(
+        [
+            {
+                "description": "HVAC Air Purifier Installation",
+                "amount": 3500.00,
+                "date": datetime.date(2021, 8, 15),
+            },
+            {
+                "description": "Outdoor Dining Structural Setup",
+                "amount": 5000.00,
+                "date": datetime.date(2021, 4, 10),
+            },
+        ]
+    )
+
+
+def _extract_valid_expenses(edited_df: pd.DataFrame) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Convert editable expense table rows into validator payloads and warnings."""
+    expenses: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+
+    for idx, row in edited_df.iterrows():
+        raw_desc = row.get("description")
+        raw_amt = row.get("amount")
+        raw_date = row.get("date")
+
+        if pd.isna(raw_desc) and pd.isna(raw_amt) and pd.isna(raw_date):
+            continue
+        if pd.isna(raw_amt) or pd.isna(raw_date):
+            warnings.append(
+                f"Row {idx + 1} is incomplete and was skipped (amount and date are required)."
+            )
+            continue
+
+        description = str(raw_desc).strip() if not pd.isna(raw_desc) else f"Expense #{idx + 1}"
+        if isinstance(raw_date, (datetime.date, datetime.datetime, pd.Timestamp)):
+            date_str = raw_date.strftime("%Y-%m-%d")
+        else:
+            date_str = str(raw_date).strip()
+
+        try:
+            datetime.datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            warnings.append(
+                f"Row {idx + 1} has an invalid date '{date_str}' (expected YYYY-MM-DD)."
+            )
+            continue
+
+        expenses.append(
+            {
+                "description": description or f"Expense #{idx + 1}",
+                "amount": float(raw_amt),
+                "date": date_str,
+            }
+        )
+
+    return expenses, warnings
+
+
+def _render_status_banner(status: str) -> None:
+    """Display a semantic Streamlit alert banner for the compliance status."""
+    if status == "Approved":
+        st.success("Compliance Determination: **APPROVED** — Meets all statutory criteria.")
+    elif status == "Manual Review":
+        st.warning(
+            "Compliance Determination: **MANUAL REVIEW** — Requires statutory exception review."
+        )
+    else:
+        st.error("Compliance Determination: **DENIED** — Fails one or more statutory thresholds.")
+
+
+def render_single_applicant_tab() -> None:
+    """Render the interactive single-applicant eligibility check experience."""
+    st.subheader("Single Applicant Eligibility Check")
+    st.write(
+        "Adjust business profile fields and itemized COVID-19 capital expenses below to "
+        "evaluate NY ESD compliance rules in real time."
+    )
+
+    col_left, col_right = st.columns([1, 1])
+    with col_left:
+        business_name = st.text_input("Business Name", value="Main Street Cafe LLC")
+        county = st.selectbox(
+            "New York County",
+            options=sorted(NY_COUNTY_TO_REGION.keys()),
+            index=sorted(NY_COUNTY_TO_REGION.keys()).index("New York"),
+        )
+        nys_registered = st.checkbox("Registered Business Operating in New York State", value=True)
+    with col_right:
+        fte_count = st.number_input(
+            "Full-Time Equivalent (FTE) Employees",
+            min_value=0,
+            max_value=500,
+            value=12,
+            step=1,
+        )
+        gross_receipts = st.number_input(
+            "Annual Gross Receipts ($)",
+            min_value=0.0,
+            max_value=10000000.0,
+            value=850000.0,
+            step=25000.0,
+            format="%.2f",
+        )
+
+    st.markdown("**Itemized Qualifying Capital Expenses**")
+    edited_expenses = st.data_editor(
+        _default_expenses_df(),
+        num_rows="dynamic",
+        use_container_width=True,
+        column_config={
+            "description": st.column_config.TextColumn("Expense Description", required=True),
+            "amount": st.column_config.NumberColumn(
+                "Amount ($)", min_value=0.0, step=100.0, format="$%.2f", required=True
+            ),
+            "date": st.column_config.DateColumn("Expense Date", format="YYYY-MM-DD", required=True),
+        },
+        key="single_expenses_editor",
+    )
+
+    expenses, parse_warnings = _extract_valid_expenses(edited_expenses)
+    for warning_msg in parse_warnings:
+        st.warning(warning_msg)
+
+    payload = {
+        "business_name": business_name.strip() or "Unnamed Applicant",
+        "nys_registered_business": nys_registered,
+        "fte_count": int(fte_count),
+        "gross_receipts": float(gross_receipts),
+        "expenses": expenses,
+    }
+    result = validate_application(payload)
+    submitted_total = sum(item["amount"] for item in expenses)
+
+    st.divider()
+    _render_status_banner(result["status"])
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Compliance Status", result["status"])
+    m2.metric("Eligible Capital Costs", f"${result['calculated_eligible_expenses']:,.2f}")
+    m3.metric("Submitted Expenses", f"${submitted_total:,.2f}")
+    m4.metric("Statutory Notices", len(result["reasons"]))
+
+    if result["reasons"]:
+        st.markdown("**Statutory Reason Codes / Notices**")
+        for reason in result["reasons"]:
+            st.markdown(f"- {reason}")
+    else:
+        st.markdown("**Statutory Reason Codes / Notices:** None — all checks passed.")
+
+    single_results_df = pd.DataFrame(
+        [
+            {
+                "application_id": "SINGLE-0001",
+                "business_name": payload["business_name"],
+                "county": county,
+                "region": resolve_region(county),
+                "nys_registered_business": payload["nys_registered_business"],
+                "fte_count": payload["fte_count"],
+                "gross_receipts": payload["gross_receipts"],
+                "expense_count": len(expenses),
+                "total_submitted_expenses": submitted_total,
+                "status": result["status"],
+                "calculated_eligible_expenses": result["calculated_eligible_expenses"],
+                "reason_codes": " | ".join(result["reasons"]),
+                "reasons_list": result["reasons"],
+            }
+        ]
+    )
+    dl_col1, dl_col2 = st.columns(2)
+    dl_col1.download_button(
+        label="Download Single Audit Report (CSV)",
+        data=build_audit_report_csv(single_results_df),
+        file_name="single_applicant_audit_report.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
+    dl_col2.download_button(
+        label="Download Single Audit Report (JSON)",
+        data=build_audit_report_json(single_results_df),
+        file_name="single_applicant_audit_report.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+
+
+def _load_batch_input() -> pd.DataFrame:
+    """Load either the bundled synthetic dataset or a user-uploaded CSV file."""
+    data_source = st.radio(
+        "Dataset Source",
+        options=["Bundled Synthetic NY Dataset", "Upload Custom CSV"],
+        horizontal=True,
+        key="batch_data_source",
+    )
+
+    if data_source == "Bundled Synthetic NY Dataset":
+        st.caption(
+            f"Loaded bundled anonymized dataset from `{SAMPLE_DATA_PATH.name}` "
+            "covering synthetic small businesses across all 10 NY ESD regions."
+        )
+        return pd.read_csv(SAMPLE_DATA_PATH)
+
+    sample_csv_bytes = SAMPLE_DATA_PATH.read_bytes()
+    st.download_button(
+        label="Download Sample CSV Template",
+        data=sample_csv_bytes,
+        file_name="sample_applications_template.csv",
+        mime="text/csv",
+    )
+    uploaded_file = st.file_uploader(
+        "Upload applicant expenses CSV",
+        type=["csv"],
+        help=(
+            "Required columns: business_name, county, nys_registered_business, "
+            "fte_count, gross_receipts, expense_description, expense_amount, expense_date"
+        ),
+    )
+    if uploaded_file is None:
+        return pd.DataFrame()
+    return pd.read_csv(uploaded_file)
+
+
+def _render_batch_charts(
+    results_df: pd.DataFrame, county_summary: pd.DataFrame, region_summary: pd.DataFrame
+) -> None:
+    """Render interactive county-level and regional compliance summary charts."""
+    status_by_county = (
+        results_df.groupby(["county", "status"], as_index=False)
+        .size()
+        .rename(columns={"size": "applications"})
+    )
+    fig_status = px.bar(
+        status_by_county,
+        x="county",
+        y="applications",
+        color="status",
+        title="Applications by Compliance Status per NY County",
+        labels={"county": "NY County", "applications": "Applications", "status": "Status"},
+        category_orders={"status": STATUS_ORDER},
+        color_discrete_map=STATUS_COLORS,
+        barmode="stack",
+    )
+    fig_status.update_traces(offsetgroup=0)
+    fig_status.update_layout(
+        xaxis_tickangle=-40,
+        yaxis_dtick=1,
+        bargap=0.25,
+        legend_title_text="Status",
+        height=420,
+    )
+
+    fig_eligible = px.bar(
+        county_summary,
+        x="county",
+        y="total_eligible_expenses",
+        color="region",
+        title="Total Eligible Capital Costs by NY County ($)",
+        labels={
+            "county": "NY County",
+            "total_eligible_expenses": "Eligible Capital Costs ($)",
+            "region": "NY ESD Region",
+        },
+        barmode="stack",
+    )
+    fig_eligible.update_traces(offsetgroup=0)
+    fig_eligible.update_layout(
+        xaxis_tickangle=-40,
+        yaxis_tickprefix="$",
+        yaxis_tickformat=",.0f",
+        bargap=0.25,
+        height=420,
+    )
+
+    chart_col1, chart_col2 = st.columns(2)
+    chart_col1.plotly_chart(fig_status, use_container_width=True)
+    chart_col2.plotly_chart(fig_eligible, use_container_width=True)
+
+    fig_region = px.bar(
+        region_summary,
+        x="region",
+        y="total_eligible_expenses",
+        text="total_applications",
+        color="approval_rate_pct",
+        color_continuous_scale="Tealgrn",
+        title="Regional Distribution of Eligible Capital Costs & Approval Rate Across NY ESD Regions",
+        labels={
+            "region": "NY ESD Region",
+            "total_eligible_expenses": "Eligible Capital Costs ($)",
+            "approval_rate_pct": "Approval Rate (%)",
+        },
+    )
+    fig_region.update_traces(texttemplate="%{text} apps", textposition="outside")
+    fig_region.update_layout(xaxis_tickangle=-25, yaxis_tickprefix="$", yaxis_tickformat=",.0f")
+    st.plotly_chart(fig_region, use_container_width=True)
+
+
+def render_batch_analysis_tab() -> None:
+    """Render batch CSV evaluation, county analytics, and audit report export."""
+    st.subheader("Batch CSV Evaluation & NY County Analytics")
+
+    raw_df = _load_batch_input()
+    if raw_df.empty:
+        st.info(
+            "Upload a CSV file above or switch to the bundled synthetic dataset to view batch analytics."
+        )
+        return
+
+    try:
+        results_df = evaluate_batch_dataframe(raw_df)
+    except (ValueError, KeyError) as exc:
+        st.error(f"Could not evaluate batch CSV: {exc}")
+        return
+
+    county_summary = summarize_by_county(results_df)
+    region_summary = summarize_by_region(results_df)
+
+    total_apps = len(results_df)
+    approved_count = int((results_df["status"] == "Approved").sum())
+    manual_count = int((results_df["status"] == "Manual Review").sum())
+    denied_count = int((results_df["status"] == "Denied").sum())
+    approval_rate = (approved_count / total_apps * 100.0) if total_apps else 0.0
+    total_eligible = float(results_df["calculated_eligible_expenses"].sum())
+
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric("Total Applications", total_apps)
+    k2.metric("Approved", approved_count, f"{approval_rate:.1f}%")
+    k3.metric("Manual Review", manual_count)
+    k4.metric("Denied", denied_count)
+    k5.metric("Total Eligible Costs", f"${total_eligible:,.2f}")
+
+    st.divider()
+    _render_batch_charts(results_df, county_summary, region_summary)
+
+    st.markdown("### County-Level Compliance Summary")
+    st.dataframe(
+        county_summary,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "county": "County",
+            "region": "NY ESD Region",
+            "total_applications": "Applications",
+            "approval_rate_pct": st.column_config.NumberColumn(
+                "Approval Rate (%)", format="%.1f%%"
+            ),
+            "total_eligible_expenses": st.column_config.NumberColumn(
+                "Eligible Capital Costs", format="$%,.2f"
+            ),
+        },
+    )
+
+    st.markdown("### Evaluated Applications & Audit Report Export")
+    filter_col1, filter_col2 = st.columns(2)
+    selected_statuses = filter_col1.multiselect(
+        "Filter by Status", options=STATUS_ORDER, default=STATUS_ORDER
+    )
+    selected_counties = filter_col2.multiselect(
+        "Filter by County",
+        options=sorted(results_df["county"].unique().tolist()),
+        default=[],
+    )
+
+    filtered_df = results_df[results_df["status"].isin(selected_statuses)]
+    if selected_counties:
+        filtered_df = filtered_df[filtered_df["county"].isin(selected_counties)]
+
+    display_cols = [
+        "application_id",
+        "business_name",
+        "county",
+        "region",
+        "fte_count",
+        "gross_receipts",
+        "total_submitted_expenses",
+        "status",
+        "calculated_eligible_expenses",
+        "reason_codes",
+    ]
+    st.dataframe(
+        filtered_df[display_cols],
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "gross_receipts": st.column_config.NumberColumn("Gross Receipts", format="$%,.2f"),
+            "total_submitted_expenses": st.column_config.NumberColumn(
+                "Submitted Expenses", format="$%,.2f"
+            ),
+            "calculated_eligible_expenses": st.column_config.NumberColumn(
+                "Eligible Costs", format="$%,.2f"
+            ),
+        },
+    )
+
+    dl1, dl2 = st.columns(2)
+    dl1.download_button(
+        label="Download Audit Report (CSV)",
+        data=build_audit_report_csv(filtered_df),
+        file_name="compliance_audit_report.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
+    dl2.download_button(
+        label="Download Audit Report (JSON)",
+        data=build_audit_report_json(filtered_df),
+        file_name="compliance_audit_report.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+
+
+def main() -> None:
+    """Entry point for the Streamlit compliance simulator."""
+    configure_page()
+    tab_single, tab_batch = st.tabs(
+        ["Single Applicant Evaluation", "Batch CSV Evaluation & County Analytics"]
+    )
+    with tab_single:
+        render_single_applicant_tab()
+    with tab_batch:
+        render_batch_analysis_tab()
+
+
+if __name__ == "__main__":
+    main()
