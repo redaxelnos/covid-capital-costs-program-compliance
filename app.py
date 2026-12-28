@@ -6,6 +6,8 @@ Run locally with:
 """
 
 import datetime
+import hashlib
+import io
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -33,6 +35,7 @@ from eligibility_validator import (
 )
 
 SAMPLE_DATA_PATH = Path(__file__).resolve().parent / "data" / "sample_applications.csv"
+EXPORT_CACHE_SESSION_KEY = "batch_audit_export_cache"
 
 STATUS_COLORS = {
     "Approved": "#2E7D32",
@@ -259,7 +262,45 @@ def render_single_applicant_tab() -> None:
     )
 
 
-def _load_batch_input() -> pd.DataFrame:
+@st.cache_data
+def _load_bundled_csv(file_path_str: str, mtime_ns: int) -> pd.DataFrame:
+    """Load and cache the bundled CSV dataset keyed by file path and modification timestamp."""
+    _ = mtime_ns
+    return pd.read_csv(file_path_str)
+
+
+@st.cache_data
+def _read_file_bytes(file_path_str: str, mtime_ns: int) -> bytes:
+    """Read and cache raw file bytes keyed by file path and modification timestamp."""
+    _ = mtime_ns
+    return Path(file_path_str).read_bytes()
+
+
+@st.cache_data
+def _load_uploaded_csv(raw_bytes: bytes) -> pd.DataFrame:
+    """Parse and cache an uploaded CSV file keyed by its raw bytes."""
+    return pd.read_csv(io.BytesIO(raw_bytes))
+
+
+@st.cache_data
+def _cached_evaluate_batch(raw_df: pd.DataFrame) -> pd.DataFrame:
+    """Evaluate a batch DataFrame and cache the results for unchanged inputs."""
+    return evaluate_batch_dataframe(raw_df)
+
+
+@st.cache_data
+def _cached_summarize_by_county(results_df: pd.DataFrame) -> pd.DataFrame:
+    """Aggregate evaluated batch results by NY county with caching."""
+    return summarize_by_county(results_df)
+
+
+@st.cache_data
+def _cached_summarize_by_region(results_df: pd.DataFrame) -> pd.DataFrame:
+    """Aggregate evaluated batch results by NY ESD region with caching."""
+    return summarize_by_region(results_df)
+
+
+def _load_batch_input() -> Tuple[pd.DataFrame, Tuple[Any, ...]]:
     """Load either the bundled synthetic dataset or a user-uploaded CSV file."""
     data_source = st.radio(
         "Dataset Source",
@@ -268,14 +309,18 @@ def _load_batch_input() -> pd.DataFrame:
         key="batch_data_source",
     )
 
+    resolved_sample = SAMPLE_DATA_PATH.resolve()
+    sample_mtime_ns = resolved_sample.stat().st_mtime_ns
+
     if data_source == "Bundled Synthetic NY Dataset":
         st.caption(
             f"Loaded bundled anonymized dataset from `{SAMPLE_DATA_PATH.name}` "
             "covering synthetic small businesses across all 10 NY ESD regions."
         )
-        return pd.read_csv(SAMPLE_DATA_PATH)
+        raw_df = _load_bundled_csv(str(resolved_sample), sample_mtime_ns)
+        return raw_df, ("bundled", str(resolved_sample), sample_mtime_ns)
 
-    sample_csv_bytes = SAMPLE_DATA_PATH.read_bytes()
+    sample_csv_bytes = _read_file_bytes(str(resolved_sample), sample_mtime_ns)
     st.download_button(
         label="Download Sample CSV Template",
         data=sample_csv_bytes,
@@ -291,8 +336,11 @@ def _load_batch_input() -> pd.DataFrame:
         ),
     )
     if uploaded_file is None:
-        return pd.DataFrame()
-    return pd.read_csv(uploaded_file)
+        return pd.DataFrame(), ("uploaded", None, "")
+    raw_bytes = uploaded_file.getvalue()
+    raw_df = _load_uploaded_csv(raw_bytes)
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    return raw_df, ("uploaded", uploaded_file.name, digest)
 
 
 def _render_batch_charts(
@@ -369,25 +417,67 @@ def _render_batch_charts(
     st.plotly_chart(fig_region, use_container_width=True)
 
 
+def _render_batch_audit_export(
+    filtered_df: pd.DataFrame,
+    export_signature: Tuple[Any, ...],
+) -> None:
+    """Generate and cache batch CSV/JSON audit reports only on explicit user request."""
+    cached_export = st.session_state.get(EXPORT_CACHE_SESSION_KEY)
+    if not isinstance(cached_export, dict) or cached_export.get("signature") != export_signature:
+        st.session_state.pop(EXPORT_CACHE_SESSION_KEY, None)
+        cached_export = None
+
+    if cached_export is None and st.button(
+        "Prepare Audit Reports (CSV & JSON)",
+        key="prepare_batch_audit_reports",
+        use_container_width=True,
+    ):
+        cached_export = {
+            "signature": export_signature,
+            "csv": build_audit_report_csv(filtered_df).encode("utf-8"),
+            "json": build_audit_report_json(filtered_df).encode("utf-8"),
+        }
+        st.session_state[EXPORT_CACHE_SESSION_KEY] = cached_export
+
+    if cached_export is not None:
+        dl1, dl2 = st.columns(2)
+        dl1.download_button(
+            label="Download Audit Report (CSV)",
+            data=cached_export["csv"],
+            file_name="compliance_audit_report.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+        dl2.download_button(
+            label="Download Audit Report (JSON)",
+            data=cached_export["json"],
+            file_name="compliance_audit_report.json",
+            mime="application/json",
+            use_container_width=True,
+        )
+
+
 def render_batch_analysis_tab() -> None:
     """Render batch CSV evaluation, county analytics, and audit report export."""
     st.subheader("Batch CSV Evaluation & NY County Analytics")
 
-    raw_df = _load_batch_input()
+    raw_df, dataset_signature = _load_batch_input()
     if raw_df.empty:
+        st.session_state.pop(EXPORT_CACHE_SESSION_KEY, None)
         st.info(
             "Upload a CSV file above or switch to the bundled synthetic dataset to view batch analytics."
         )
         return
 
     try:
-        results_df = evaluate_batch_dataframe(raw_df)
+        results_df = _cached_evaluate_batch(raw_df)
     except (ValueError, KeyError) as exc:
         st.error(f"Could not evaluate batch CSV: {exc}")
         return
 
-    county_summary = summarize_by_county(results_df)
-    region_summary = summarize_by_region(results_df)
+    summary_input_df = results_df.drop(columns=["reasons_list"], errors="ignore")
+    county_summary = _cached_summarize_by_county(summary_input_df)
+    region_summary = _cached_summarize_by_region(summary_input_df)
 
     total_apps = len(results_df)
     approved_count = int((results_df["status"] == "Approved").sum())
@@ -466,21 +556,12 @@ def render_batch_analysis_tab() -> None:
         },
     )
 
-    dl1, dl2 = st.columns(2)
-    dl1.download_button(
-        label="Download Audit Report (CSV)",
-        data=build_audit_report_csv(filtered_df),
-        file_name="compliance_audit_report.csv",
-        mime="text/csv",
-        use_container_width=True,
+    export_signature = (
+        dataset_signature,
+        tuple(sorted(selected_statuses)),
+        tuple(sorted(selected_counties)),
     )
-    dl2.download_button(
-        label="Download Audit Report (JSON)",
-        data=build_audit_report_json(filtered_df),
-        file_name="compliance_audit_report.json",
-        mime="application/json",
-        use_container_width=True,
-    )
+    _render_batch_audit_export(filtered_df, export_signature)
 
 
 def main() -> None:

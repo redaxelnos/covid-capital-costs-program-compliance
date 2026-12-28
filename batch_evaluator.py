@@ -8,7 +8,7 @@ without depending on Streamlit so it can be unit-tested independently.
 
 import datetime
 import json
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 
@@ -18,6 +18,8 @@ from eligibility_validator import (
     MIN_QUALIFYING_EXPENSE,
     PROGRAM_END_DATE,
     PROGRAM_START_DATE,
+    RuleConfig,
+    _coerce_rules,
     validate_application,
 )
 
@@ -116,7 +118,10 @@ def _group_applications(df: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
     return grouped
 
 
-def evaluate_batch_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+def evaluate_batch_dataframe(
+    df: pd.DataFrame,
+    rules: Optional[Union[RuleConfig, Dict[str, Any]]] = None,
+) -> pd.DataFrame:
     """
     Evaluate a batch DataFrame of applicant expense rows via `validate_application`.
 
@@ -143,6 +148,7 @@ def evaluate_batch_dataframe(df: pd.DataFrame) -> pd.DataFrame:
             ]
         )
 
+    active_rules = _coerce_rules(rules)
     records: List[Dict[str, Any]] = []
     for app_id, group in _group_applications(df):
         first_row = group.iloc[0]
@@ -171,7 +177,7 @@ def evaluate_batch_dataframe(df: pd.DataFrame) -> pd.DataFrame:
             "gross_receipts": float(first_row["gross_receipts"]),
             "expenses": expenses,
         }
-        result = validate_application(payload)
+        result = validate_application(payload, rules=active_rules)
         county = str(first_row["county"]).strip()
         region = resolve_region(county, first_row.get("region"))
         total_submitted = sum(item["amount"] for item in expenses)
