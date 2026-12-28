@@ -1,3 +1,4 @@
+"""Unit tests for the COVID-19 Capital Costs Tax Credit eligibility validator."""
 """Unit tests for eligibility_validator.validate_application."""
 
 from eligibility_validator import validate_application
@@ -68,6 +69,22 @@ def test_denied_when_gross_receipts_exceed_limit():
     assert result["calculated_eligible_expenses"] == 0.0
 
 
+def test_denied_exceeds_fte_and_receipts():
+    application = {
+        "business_name": "Large Corp Inc",
+        "nys_registered_business": True,
+        "fte_count": 150,
+        "gross_receipts": 3000000.00,
+        "expenses": [
+            {"description": "Air Filtration", "amount": 5000.00, "date": "2021-06-01"},
+        ],
+    }
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert result["calculated_eligible_expenses"] == 0.0
+    assert len(result["reasons"]) == 2
+
+
 def test_denied_when_expenses_below_minimum():
     application = _base_application()
     application["expenses"] = [
@@ -131,6 +148,22 @@ def test_manual_review_when_expense_date_outside_timeframe():
     assert result["calculated_eligible_expenses"] == 11000.00
 
 
+def test_manual_review_outside_statutory_dates():
+    application = {
+        "business_name": "Early Adopter Bakery",
+        "nys_registered_business": True,
+        "fte_count": 10,
+        "gross_receipts": 400000.00,
+        "expenses": [
+            {"description": "Plexiglass Barriers", "amount": 3000.00, "date": "2020-11-15"},
+        ],
+    }
+    result = validate_application(application)
+    assert result["status"] == "Manual Review"
+    assert len(result["reasons"]) == 1
+    assert result["calculated_eligible_expenses"] == 3000.00
+
+
 def test_denied_when_not_nys_registered():
     application = _base_application()
     application["nys_registered_business"] = False
@@ -164,6 +197,22 @@ def test_multiple_denial_reasons_collected():
     result = validate_application(application)
     assert result["status"] == "Denied"
     assert result["calculated_eligible_expenses"] == 0.0
+
+
+def test_denied_unregistered_and_below_minimum_expense():
+    application = {
+        "business_name": "Out of State Shop",
+        "nys_registered_business": False,
+        "fte_count": 5,
+        "gross_receipts": 100000.00,
+        "expenses": [
+            {"description": "Sanitizer Stations", "amount": 500.00, "date": "2021-05-01"},
+        ],
+    }
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert result["calculated_eligible_expenses"] == 0.0
+    assert len(result["reasons"]) == 2
     assert result["reasons"] == [
         "Exceeds maximum FTE limit of 100.",
         "Exceeds gross receipts limit of $2,500,000.00.",
