@@ -81,6 +81,28 @@ def test_denied_when_expenses_below_minimum():
     assert result["calculated_eligible_expenses"] == 0.0
 
 
+def test_empty_expenses_denied():
+    application = _base_application()
+    application["expenses"] = []
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert result["calculated_eligible_expenses"] == 0.0
+    assert result["reasons"] == [
+        "Total qualifying expenses ($0.00) are below the $2,000.00 minimum."
+    ]
+
+
+def test_expense_before_program_start_triggers_manual_review():
+    application = _base_application()
+    application["expenses"] = [
+        {"description": "Early PPE Purchase", "amount": 2500.00, "date": "2020-12-31"}
+    ]
+    result = validate_application(application)
+    assert result["status"] == "Manual Review"
+    assert result["calculated_eligible_expenses"] == 2500.00
+    assert result["reasons"] == [
+        "Expense 'Early PPE Purchase' dated 2020-12-31 is outside the statutory timeframe."
+    ]
 def test_manual_review_when_expense_before_timeframe():
     application = _base_application()
     application["expenses"].append(
@@ -118,3 +140,33 @@ def test_denied_when_not_nys_registered():
         "Applicant must be a registered business operating in New York State." in result["reasons"]
     )
     assert result["calculated_eligible_expenses"] == 0.0
+
+
+def test_missing_nys_registration_flag_denied():
+    application = _base_application()
+    del application["nys_registered_business"]
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert result["calculated_eligible_expenses"] == 0.0
+    assert result["reasons"] == [
+        "Applicant must be a registered business operating in New York State."
+    ]
+
+
+def test_multiple_denial_reasons_collected():
+    application = _base_application()
+    application["nys_registered_business"] = False
+    application["fte_count"] = 150
+    application["gross_receipts"] = 3000000.00
+    application["expenses"] = [
+        {"description": "Small Sanitizer Order", "amount": 500.00, "date": "2021-05-01"}
+    ]
+    result = validate_application(application)
+    assert result["status"] == "Denied"
+    assert result["calculated_eligible_expenses"] == 0.0
+    assert result["reasons"] == [
+        "Exceeds maximum FTE limit of 100.",
+        "Exceeds gross receipts limit of $2,500,000.00.",
+        "Total qualifying expenses ($500.00) are below the $2,000.00 minimum.",
+        "Applicant must be a registered business operating in New York State.",
+    ]
