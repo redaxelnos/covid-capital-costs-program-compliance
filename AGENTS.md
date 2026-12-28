@@ -15,4 +15,4 @@ flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statist
 pytest
 ```
 
-Keep code and tests compatible with Python 3.9, 3.10, and 3.11.
+Keep code and tests compatible with Python 3.10 and 3.11.
