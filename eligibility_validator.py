@@ -74,6 +74,22 @@ OUTCOME_PASS = "pass"
 OUTCOME_FAIL = "fail"
 OUTCOME_MANUAL_REVIEW = "manual_review"
 
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize spreadsheet formula prefixes in string CSV cells (CWE-1236)."""
+    if not isinstance(value, str) or not value:
+        return value
+    if (
+        value.startswith(CSV_FORMULA_PREFIXES)
+        or value.lstrip(" ").startswith(CSV_FORMULA_PREFIXES)
+        or value.lstrip().startswith(CSV_FORMULA_PREFIXES)
+    ):
+        return f"'{value}"
+    return value
+
+
 AUDIT_CSV_COLUMNS = [
     "applicant_id",
     "business_name",
@@ -926,7 +942,7 @@ def summarize_decisions(decisions: Sequence[Dict[str, Any]]) -> Dict[str, int]:
 def _decision_to_csv_row(decision: Dict[str, Any]) -> Dict[str, Any]:
     """Flatten a decision dictionary into a structured audit CSV row."""
     rule_results = decision.get("rule_results", {})
-    return {
+    row = {
         "applicant_id": decision["applicant_id"],
         "business_name": decision["business_name"],
         "status": decision["status"],
@@ -940,6 +956,7 @@ def _decision_to_csv_row(decision: Dict[str, Any]) -> Dict[str, Any]:
         "rule_version": decision["rule_version"],
         "evaluated_at_utc": decision["evaluated_at_utc"],
     }
+    return {key: sanitize_csv_cell(value) for key, value in row.items()}
 
 
 def export_audit_results(

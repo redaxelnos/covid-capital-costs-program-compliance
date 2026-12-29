@@ -463,3 +463,113 @@ def test_streamlit_renders_chart_summaries_and_regional_html_table():
     assert len(regional_table_df) == 10
     assert "Approval Rate (%)" in regional_table_df.columns
     assert "Eligible Capital Costs" in regional_table_df.columns
+class _DummyUploadedFile:
+    """Minimal stand-in for Streamlit's UploadedFile in unit tests."""
+
+    def __init__(self, name: str, payload: bytes) -> None:
+        self.name = name
+        self._payload = payload
+
+    def getvalue(self) -> bytes:
+        return self._payload
+
+
+def test_load_batch_input_rejects_oversized_csv_bytes():
+    """Uploads exceeding MAX_UPLOAD_CSV_BYTES return an empty DataFrame and call st.error."""
+    oversized_payload = b"a" * (streamlit_app.MAX_UPLOAD_CSV_BYTES + 1)
+    dummy_upload = _DummyUploadedFile("too_big.csv", oversized_payload)
+
+    with (
+        patch.object(streamlit_app.st, "radio", return_value="Upload Custom CSV"),
+        patch.object(streamlit_app.st, "download_button"),
+        patch.object(streamlit_app.st, "file_uploader", return_value=dummy_upload),
+        patch.object(streamlit_app.st, "error") as mock_error,
+        patch.object(streamlit_app, "_load_uploaded_csv") as mock_loader,
+    ):
+        raw_df, signature = streamlit_app._load_batch_input()
+
+    assert raw_df.empty
+    assert signature == ("uploaded", None, "")
+    mock_error.assert_called_once()
+    mock_loader.assert_not_called()
+
+
+def test_load_batch_input_rejects_over_limit_row_count():
+    """Uploads exceeding MAX_UPLOAD_CSV_ROWS are rejected cleanly with st.error."""
+    streamlit_app._load_uploaded_csv.clear()
+    rows = ["business_name,val"] + [
+        f"Biz{i},{i}" for i in range(streamlit_app.MAX_UPLOAD_CSV_ROWS + 1)
+    ]
+    payload = ("\n".join(rows) + "\n").encode("utf-8")
+    assert len(payload) <= streamlit_app.MAX_UPLOAD_CSV_BYTES
+    dummy_upload = _DummyUploadedFile("too_many_rows.csv", payload)
+
+    with (
+        patch.object(streamlit_app.st, "radio", return_value="Upload Custom CSV"),
+        patch.object(streamlit_app.st, "download_button"),
+        patch.object(streamlit_app.st, "file_uploader", return_value=dummy_upload),
+        patch.object(streamlit_app.st, "error") as mock_error,
+    ):
+        raw_df, signature = streamlit_app._load_batch_input()
+
+    assert raw_df.empty
+    assert signature == ("uploaded", None, "")
+    mock_error.assert_called_once()
+    assert "rows" in mock_error.call_args.args[0].lower()
+
+
+@pytest.mark.parametrize(
+    "malformed_payload",
+    [
+        b"\xff\xfe\x00\x00",
+        b'col1,col2\n"unterminated',
+        b"",
+    ],
+)
+def test_load_batch_input_handles_malformed_csv_payloads(malformed_payload: bytes):
+    """Malformed, non-UTF-8, and empty CSV uploads show st.error instead of raising."""
+    streamlit_app._load_uploaded_csv.clear()
+    dummy_upload = _DummyUploadedFile("bad.csv", malformed_payload)
+
+    with (
+        patch.object(streamlit_app.st, "radio", return_value="Upload Custom CSV"),
+        patch.object(streamlit_app.st, "download_button"),
+        patch.object(streamlit_app.st, "file_uploader", return_value=dummy_upload),
+        patch.object(streamlit_app.st, "error") as mock_error,
+    ):
+        raw_df, signature = streamlit_app._load_batch_input()
+
+    assert raw_df.empty
+    assert signature == ("uploaded", None, "")
+    mock_error.assert_called_once()
+
+
+def test_load_uploaded_csv_supports_utf8_bom():
+    """Valid UTF-8 with BOM CSV exports from Excel parse without BOM prefix in column names."""
+    streamlit_app._load_uploaded_csv.clear()
+    bom_payload = "\ufeffbusiness_name,val\nExcel Biz LLC,42\n".encode("utf-8")
+
+    df = streamlit_app._load_uploaded_csv(bom_payload)
+    assert list(df.columns) == ["business_name", "val"]
+    assert df.iloc[0]["business_name"] == "Excel Biz LLC"
+
+
+def test_load_uploaded_csv_evicts_oldest_entries_past_max_entries():
+    """_load_uploaded_csv evicts old entries once max_entries is exceeded."""
+    streamlit_app._load_uploaded_csv.clear()
+    payloads = [f"business_name,val\nBiz{i},{i}\n".encode("utf-8") for i in range(60)]
+    for payload in payloads:
+        streamlit_app._load_uploaded_csv(payload)
+
+    with patch("app.pd.read_csv", wraps=pd.read_csv) as mock_read:
+        streamlit_app._load_uploaded_csv(payloads[0])
+        assert mock_read.call_count == 1
+
+
+def test_streamlit_config_sets_max_upload_size():
+    """Streamlit server config caps maxUploadSize at 5 MB."""
+    config_path = REPO_ROOT / ".streamlit" / "config.toml"
+    assert config_path.is_file()
+    content = config_path.read_text(encoding="utf-8")
+    assert "[server]" in content
+    assert "maxUploadSize = 5" in content
