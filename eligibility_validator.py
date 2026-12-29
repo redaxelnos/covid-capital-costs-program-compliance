@@ -155,10 +155,16 @@ def _parse_iso_date(value: Any) -> Optional[datetime.date]:
     if not isinstance(value, str):
         return None
     cleaned = value.strip()
-    if len(cleaned) != 10:
+    if (
+        len(cleaned) != 10
+        or cleaned[4] != "-"
+        or cleaned[7] != "-"
+        or not cleaned.isascii()
+        or not (cleaned[:4].isdigit() and cleaned[5:7].isdigit() and cleaned[8:10].isdigit())
+    ):
         return None
     try:
-        return datetime.datetime.strptime(cleaned, "%Y-%m-%d").date()
+        return datetime.date.fromisoformat(cleaned)
     except ValueError:
         return None
 
