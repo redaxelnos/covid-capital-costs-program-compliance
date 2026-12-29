@@ -20,6 +20,7 @@ from eligibility_validator import (
     PROGRAM_START_DATE,
     RuleConfig,
     _coerce_rules,
+    _parse_iso_date,
     sanitize_csv_cell,
     validate_application,
 )
@@ -154,20 +155,24 @@ def evaluate_batch_dataframe(
     for app_id, group in _group_applications(df):
         first_row = group.iloc[0]
         expenses = []
-        for _, row in group.iterrows():
-            exp_date_str = str(row["expense_date"]).strip()
+        for raw_date, raw_desc, raw_amount in zip(
+            group["expense_date"],
+            group["expense_description"],
+            group["expense_amount"],
+            strict=True,
+        ):
+            exp_date_str = str(raw_date).strip()
             # Validate ISO date format up front for clearer error messages
-            try:
-                datetime.datetime.strptime(exp_date_str, "%Y-%m-%d")
-            except ValueError as exc:
+            exp_date = _parse_iso_date(exp_date_str)
+            if exp_date is None:
                 raise ValueError(
                     f"Invalid expense_date '{exp_date_str}' for {app_id}. Expected YYYY-MM-DD."
-                ) from exc
+                )
             expenses.append(
                 {
-                    "description": str(row["expense_description"]).strip(),
-                    "amount": float(row["expense_amount"]),
-                    "date": exp_date_str,
+                    "description": str(raw_desc).strip(),
+                    "amount": float(raw_amount),
+                    "date": exp_date,
                 }
             )
 
@@ -363,6 +368,52 @@ def build_audit_report_json(results_df: pd.DataFrame) -> str:
                 "reason_codes": list(row["reasons_list"]),
             }
         )
+    applications: List[Dict[str, Any]] = []
+    if not results_df.empty:
+        for (
+            application_id,
+            business_name,
+            county,
+            region,
+            nys_registered_business,
+            fte_count,
+            gross_receipts,
+            expense_count,
+            total_submitted_expenses,
+            status,
+            calculated_eligible_expenses,
+            reasons_list,
+        ) in zip(
+            results_df["application_id"],
+            results_df["business_name"],
+            results_df["county"],
+            results_df["region"],
+            results_df["nys_registered_business"],
+            results_df["fte_count"],
+            results_df["gross_receipts"],
+            results_df["expense_count"],
+            results_df["total_submitted_expenses"],
+            results_df["status"],
+            results_df["calculated_eligible_expenses"],
+            results_df["reasons_list"],
+            strict=True,
+        ):
+            applications.append(
+                {
+                    "application_id": application_id,
+                    "business_name": business_name,
+                    "county": county,
+                    "region": region,
+                    "nys_registered_business": bool(nys_registered_business),
+                    "fte_count": int(fte_count),
+                    "gross_receipts": float(gross_receipts),
+                    "expense_count": int(expense_count),
+                    "total_submitted_expenses": float(total_submitted_expenses),
+                    "status": status,
+                    "calculated_eligible_expenses": float(calculated_eligible_expenses),
+                    "reason_codes": list(reasons_list),
+                }
+            )
 
     payload = {
         "report_generated_utc": datetime.datetime.now(datetime.timezone.utc).strftime(

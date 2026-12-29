@@ -575,3 +575,86 @@ def test_streamlit_config_sets_max_upload_size():
     content = config_path.read_text(encoding="utf-8")
     assert "[server]" in content
     assert "maxUploadSize = 5" in content
+
+
+def test_evaluate_batch_dataframe_passes_date_objects_and_matches_json_export():
+    """evaluate_batch_dataframe parses dates once into datetime.date objects and exports matching JSON."""
+    import datetime
+
+    df = _make_custom_batch_df(count=4)
+    seen_expense_dates = []
+    original_validate = ev.validate_application
+
+    def _spy_validate(payload, rules=None):
+        seen_expense_dates.extend(expense["date"] for expense in payload["expenses"])
+        return original_validate(payload, rules=rules)
+
+    with patch("batch_evaluator.validate_application", side_effect=_spy_validate):
+        results_df = be.evaluate_batch_dataframe(df)
+
+    assert len(seen_expense_dates) == len(df)
+    assert all(type(item) is datetime.date for item in seen_expense_dates), (
+        "evaluate_batch_dataframe must pass datetime.date objects to validate_application"
+    )
+
+    exported = json.loads(be.build_audit_report_json(results_df))
+    assert exported["summary"]["total_applications"] == len(results_df)
+    assert len(exported["applications"]) == len(results_df)
+    expected_keys = {
+        "application_id",
+        "business_name",
+        "county",
+        "region",
+        "nys_registered_business",
+        "fte_count",
+        "gross_receipts",
+        "expense_count",
+        "total_submitted_expenses",
+        "status",
+        "calculated_eligible_expenses",
+        "reason_codes",
+    }
+    for app_record, row_idx in zip(exported["applications"], range(len(results_df)), strict=True):
+        row = results_df.iloc[row_idx]
+        assert set(app_record.keys()) == expected_keys
+        assert app_record["application_id"] == row["application_id"]
+        assert app_record["business_name"] == row["business_name"]
+        assert app_record["county"] == row["county"]
+        assert app_record["region"] == row["region"]
+        assert type(app_record["nys_registered_business"]) is bool
+        assert type(app_record["fte_count"]) is int
+        assert type(app_record["gross_receipts"]) is float
+        assert type(app_record["expense_count"]) is int
+        assert type(app_record["total_submitted_expenses"]) is float
+        assert app_record["status"] == row["status"]
+        assert type(app_record["calculated_eligible_expenses"]) is float
+        assert app_record["reason_codes"] == list(row["reasons_list"])
+
+    empty_df = be.evaluate_batch_dataframe(pd.DataFrame(columns=be.REQUIRED_CSV_COLUMNS))
+    empty_exported = json.loads(be.build_audit_report_json(empty_df))
+    assert empty_exported["summary"] == {
+        "total_applications": 0,
+        "status_breakdown": {},
+        "total_eligible_expenses": 0.0,
+    }
+    assert empty_exported["applications"] == []
+
+
+@pytest.mark.parametrize(
+    "bad_date",
+    [
+        "2021-W01-1",
+        "\u0662\u0660\u0662\u0661-\u0660\u0665-\u0660\u0661",
+        "2021/05/01",
+        float("nan"),
+        None,
+    ],
+)
+def test_evaluate_batch_dataframe_rejects_invalid_expense_date(bad_date):
+    """evaluate_batch_dataframe raises ValueError with Invalid expense_date on invalid or NaN dates."""
+    df = _make_custom_batch_df(count=1)
+    df["expense_date"] = [bad_date]
+    with pytest.raises(
+        ValueError, match=r"Invalid expense_date '.*' for CUST-0001\. Expected YYYY-MM-DD\."
+    ):
+        be.evaluate_batch_dataframe(df)
