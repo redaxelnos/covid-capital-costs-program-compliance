@@ -20,6 +20,7 @@ from eligibility_validator import (
     PROGRAM_START_DATE,
     RuleConfig,
     _coerce_rules,
+    sanitize_csv_cell,
     validate_application,
 )
 
@@ -326,7 +327,13 @@ def build_audit_report_csv(results_df: pd.DataFrame) -> str:
         "reason_codes",
     ]
     available = [col for col in export_columns if col in results_df.columns]
-    return results_df[available].to_csv(index=False)
+    export_df = results_df[available].copy()
+    for col in export_df.columns:
+        if pd.api.types.is_object_dtype(export_df[col]) or pd.api.types.is_string_dtype(
+            export_df[col]
+        ):
+            export_df[col] = export_df[col].map(sanitize_csv_cell)
+    return export_df.to_csv(index=False)
 
 
 def build_audit_report_json(results_df: pd.DataFrame) -> str:
