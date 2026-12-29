@@ -8,7 +8,7 @@ without depending on Streamlit so it can be unit-tested independently.
 
 import datetime
 import json
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import pandas as pd
 
@@ -100,7 +100,7 @@ def validate_csv_columns(df: pd.DataFrame) -> None:
         raise ValueError("CSV is missing required columns: " + ", ".join(missing))
 
 
-def _group_applications(df: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
+def _group_applications(df: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
     """Group CSV rows into individual applications by application_id or row."""
     working = df.copy()
     if "application_id" not in working.columns:
@@ -113,7 +113,7 @@ def _group_applications(df: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
                 f"APP-ROW-{idx + 1:04d}" for idx in working.index[empty_mask]
             ]
 
-    grouped: List[Tuple[str, pd.DataFrame]] = []
+    grouped: list[tuple[str, pd.DataFrame]] = []
     for app_id, group in working.groupby("application_id", sort=False):
         grouped.append((str(app_id), group))
     return grouped
@@ -121,7 +121,7 @@ def _group_applications(df: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
 
 def evaluate_batch_dataframe(
     df: pd.DataFrame,
-    rules: Optional[Union[RuleConfig, Dict[str, Any]]] = None,
+    rules: RuleConfig | dict[str, Any] | None = None,
 ) -> pd.DataFrame:
     """
     Evaluate a batch DataFrame of applicant expense rows via `validate_application`.
@@ -150,7 +150,7 @@ def evaluate_batch_dataframe(
         )
 
     active_rules = _coerce_rules(rules)
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     for app_id, group in _group_applications(df):
         first_row = group.iloc[0]
         expenses = []
@@ -345,7 +345,7 @@ def build_audit_report_json(results_df: pd.DataFrame) -> str:
         float(results_df["calculated_eligible_expenses"].sum()) if not results_df.empty else 0.0
     )
 
-    applications: List[Dict[str, Any]] = []
+    applications: list[dict[str, Any]] = []
     for _, row in results_df.iterrows():
         applications.append(
             {

@@ -559,7 +559,7 @@ def test_load_uploaded_csv_supports_utf8_bom():
 def test_load_uploaded_csv_evicts_oldest_entries_past_max_entries():
     """_load_uploaded_csv evicts old entries once max_entries is exceeded."""
     streamlit_app._load_uploaded_csv.clear()
-    payloads = [f"business_name,val\nBiz{i},{i}\n".encode("utf-8") for i in range(60)]
+    payloads = [f"business_name,val\nBiz{i},{i}\n".encode() for i in range(60)]
     for payload in payloads:
         streamlit_app._load_uploaded_csv(payload)
 

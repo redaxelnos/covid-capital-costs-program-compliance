@@ -9,7 +9,7 @@ import datetime
 import hashlib
 import io
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 import pandas as pd
 import plotly.express as px
@@ -113,7 +113,7 @@ def _default_expenses_df() -> pd.DataFrame:
     )
 
 
-def _ensure_expense_rows_state() -> List[Dict[str, Any]]:
+def _ensure_expense_rows_state() -> list[dict[str, Any]]:
     """Initialize and return session-state expense rows with stable monotonic IDs."""
     if EXPENSE_ROWS_SESSION_KEY not in st.session_state:
         default_records = _default_expenses_df().to_dict(orient="records")
@@ -169,7 +169,7 @@ def _render_expense_rows_editor() -> pd.DataFrame:
     )
 
     rows = _ensure_expense_rows_state()
-    collected_rows: List[Dict[str, Any]] = []
+    collected_rows: list[dict[str, Any]] = []
 
     if not rows:
         st.info("No itemized expenses added. Use 'Add expense' below to add a row.")
@@ -221,10 +221,10 @@ def _render_expense_rows_editor() -> pd.DataFrame:
     return pd.DataFrame(collected_rows, columns=["description", "amount", "date"])
 
 
-def _extract_valid_expenses(edited_df: pd.DataFrame) -> Tuple[List[Dict[str, Any]], List[str]]:
+def _extract_valid_expenses(edited_df: pd.DataFrame) -> tuple[list[dict[str, Any]], list[str]]:
     """Convert editable expense table rows into validator payloads and warnings."""
-    expenses: List[Dict[str, Any]] = []
-    warnings: List[str] = []
+    expenses: list[dict[str, Any]] = []
+    warnings: list[str] = []
 
     for idx, row in edited_df.iterrows():
         raw_desc = row.get("description")
@@ -426,7 +426,7 @@ def _cached_summarize_by_region(results_df: pd.DataFrame) -> pd.DataFrame:
     return summarize_by_region(results_df)
 
 
-def _load_batch_input() -> Tuple[pd.DataFrame, Tuple[Any, ...]]:
+def _load_batch_input() -> tuple[pd.DataFrame, tuple[Any, ...]]:
     """Load either the bundled synthetic dataset or a user-uploaded CSV file."""
     data_source = st.radio(
         "Dataset Source",
@@ -578,7 +578,7 @@ def _format_regional_summary_table(region_summary: pd.DataFrame) -> pd.DataFrame
 
 def _build_batch_figures(
     results_df: pd.DataFrame, county_summary: pd.DataFrame, region_summary: pd.DataFrame
-) -> Tuple[Any, Any, Any]:
+) -> tuple[Any, Any, Any]:
     """Construct accessible Plotly figures for county and regional compliance summaries."""
     status_by_county = (
         results_df.groupby(["county", "status"], as_index=False)
@@ -691,7 +691,7 @@ def _render_batch_charts(
 
 def _render_batch_audit_export(
     filtered_df: pd.DataFrame,
-    export_signature: Tuple[Any, ...],
+    export_signature: tuple[Any, ...],
 ) -> None:
     """Generate and cache batch CSV/JSON audit reports only on explicit user request."""
     cached_export = st.session_state.get(EXPORT_CACHE_SESSION_KEY)
