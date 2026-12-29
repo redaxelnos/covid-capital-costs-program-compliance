@@ -333,7 +333,9 @@ def build_audit_report_csv(results_df: pd.DataFrame) -> str:
             export_df[col]
         ):
             export_df[col] = export_df[col].map(sanitize_csv_cell)
-    return export_df.to_csv(index=False)
+    # Quote embedded line-control characters consistently across pandas/Python
+    # versions instead of relying on the platform CSV dialect.
+    return export_df.to_csv(index=False, lineterminator="\r\n")
 
 
 def build_audit_report_json(results_df: pd.DataFrame) -> str:
