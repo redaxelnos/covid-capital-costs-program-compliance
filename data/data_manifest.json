@@ -1,0 +1,80 @@
+{
+  "manifest_version": "1.0.0",
+  "rule_version": "ny-esd-1.0.0",
+  "last_verified_utc": "2026-12-28T17:45:00Z",
+  "statutory_sources": [
+    {
+      "authority": "New York State Empire State Development (NY ESD)",
+      "program": "COVID-19 Capital Costs Tax Credit Program",
+      "reference": "NYS Tax Law § 47 & NY Economic Development Law Article 25",
+      "qualifying_period": "2021-01-01 to 2022-12-31",
+      "notes": "Static statutory thresholds manually curated from NY ESD program guidelines."
+    }
+  ],
+  "files": {
+    "data/sample_applications.csv": {
+      "format": "csv",
+      "sha256": "5d0cf89c3b68b24ceefaa442e8e5653e0a4905bdd750b6dece4a1823a50ad4fb",
+      "row_count": 42,
+      "unique_application_count": 40,
+      "required_columns": [
+        "application_id",
+        "business_name",
+        "county",
+        "region",
+        "nys_registered_business",
+        "fte_count",
+        "gross_receipts",
+        "expense_description",
+        "expense_amount",
+        "expense_date"
+      ],
+      "provenance": "Synthetic anonymized small-business dataset covering all 10 NY ESD economic development regions.",
+      "last_verified_utc": "2026-12-28T17:45:00Z"
+    },
+    "data/sample_applications.json": {
+      "format": "json",
+      "sha256": "35290808be27ce4da71ca18c1f377a68d5e1d39b6cef27d0334b15715bc1ee65",
+      "entry_count": 8,
+      "required_fields": [
+        "application_id",
+        "business_name",
+        "nys_registered_business",
+        "fte_count",
+        "gross_receipts",
+        "expenses"
+      ],
+      "required_expense_fields": [
+        "description",
+        "amount",
+        "date"
+      ],
+      "provenance": "Synthetic anonymized applicant cohort exercising approval, boundary, denial, and manual review rules.",
+      "last_verified_utc": "2026-12-28T17:45:00Z"
+    },
+    "config/ny_esd_rules.json": {
+      "format": "json_rules",
+      "sha256": "1e99c8db5bde36370a91b28400872487079b798c1793673363815d901a6ecc97",
+      "entry_count": 7,
+      "rule_version": "ny-esd-1.0.0",
+      "required_fields": [
+        "rule_version",
+        "program_name",
+        "program_start_date",
+        "program_end_date",
+        "max_full_time_employees",
+        "max_gross_receipts",
+        "min_qualifying_expense"
+      ],
+      "expected_bounds": {
+        "program_start_date": "2021-01-01",
+        "program_end_date": "2022-12-31",
+        "max_full_time_employees": 100,
+        "max_gross_receipts": 2500000.0,
+        "min_qualifying_expense": 2000.0
+      },
+      "statutory_source": "NY ESD COVID-19 Capital Costs Tax Credit Program (NYS Tax Law § 47)",
+      "last_verified_utc": "2026-12-28T17:45:00Z"
+    }
+  }
+}

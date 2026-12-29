@@ -2,12 +2,13 @@ name: Python package
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 permissions:
   contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -21,15 +22,17 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
 
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      with:
-        persist-credentials: false
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
 
       - name: Install dependencies
         run: |
@@ -41,32 +44,19 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Lint with flake8
+        run: |
+          flake8 . --count --max-complexity=10 --max-line-length=127 --show-source --statistics
+
       - name: Verify syntax and module imports
         run: |
-          python -m py_compile eligibility_validator.py test_eligibility_validator.py
+          python -m py_compile app.py batch_evaluator.py eligibility_validator.py tests/test_eligibility_validator.py scripts/verify_data_manifest.py
           python -c "import eligibility_validator; print('Imported eligibility_validator successfully')"
+
+      - name: Verify data manifest
+        run: |
+          python scripts/verify_data_manifest.py
 
       - name: Test with pytest
         run: |
           pytest -v
-    - uses: actions/checkout@v4
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-      with:
-        python-version: ${{ matrix.python-version }}
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        python -m pip install ruff==0.17.6 pytest==8.4.2
-        python -m pip install ruff==0.17.6 flake8 pytest
-        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-    - name: Lint and format check with Ruff
-      run: |
-        ruff check .
-        ruff format --check .
-    - name: Lint with flake8
-      run: |
-        flake8 . --count --max-complexity=10 --max-line-length=127 --show-source --statistics
-    - name: Test with pytest
-      run: |
-        pytest || [ $? -eq 5 ]
