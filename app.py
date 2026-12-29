@@ -769,6 +769,7 @@ def render_batch_analysis_tab() -> None:
     _render_batch_charts(results_df, county_summary, region_summary)
 
     st.markdown("Regional Compliance Summary")
+    st.subheader("Regional Compliance Summary")
     st.table(_format_regional_summary_table(region_summary))
 
     st.subheader("County-Level Compliance Summary")
