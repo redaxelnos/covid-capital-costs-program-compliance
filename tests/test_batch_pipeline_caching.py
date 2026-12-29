@@ -463,6 +463,8 @@ def test_streamlit_renders_chart_summaries_and_regional_html_table():
     assert len(regional_table_df) == 10
     assert "Approval Rate (%)" in regional_table_df.columns
     assert "Eligible Capital Costs" in regional_table_df.columns
+
+
 class _DummyUploadedFile:
     """Minimal stand-in for Streamlit's UploadedFile in unit tests."""
 
