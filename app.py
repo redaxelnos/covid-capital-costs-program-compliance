@@ -38,6 +38,10 @@ SAMPLE_DATA_PATH = Path(__file__).resolve().parent / "data" / "sample_applicatio
 EXPORT_CACHE_SESSION_KEY = "batch_audit_export_cache"
 EXPENSE_ROWS_SESSION_KEY = "single_expense_rows"
 EXPENSE_NEXT_ID_SESSION_KEY = "single_expense_next_id"
+MAX_UPLOAD_CSV_BYTES = 5 * 1024 * 1024  # 5 MiB
+MAX_UPLOAD_CSV_ROWS = 10_000
+BATCH_CACHE_MAX_ENTRIES = 16
+BATCH_CACHE_TTL_SECONDS = 600
 
 STATUS_COLORS = {
     "Approved": "#2E7D32",
@@ -373,25 +377,35 @@ def _read_file_bytes(file_path_str: str, mtime_ns: int) -> bytes:
     return Path(file_path_str).read_bytes()
 
 
-@st.cache_data
+@st.cache_data(max_entries=BATCH_CACHE_MAX_ENTRIES, ttl=BATCH_CACHE_TTL_SECONDS)
 def _load_uploaded_csv(raw_bytes: bytes) -> pd.DataFrame:
     """Parse and cache an uploaded CSV file keyed by its raw bytes."""
-    return pd.read_csv(io.BytesIO(raw_bytes))
+    if len(raw_bytes) > MAX_UPLOAD_CSV_BYTES:
+        max_mb = MAX_UPLOAD_CSV_BYTES // (1024 * 1024)
+        raise ValueError(f"Uploaded CSV exceeds the {max_mb} MiB size limit.")
+    df = pd.read_csv(
+        io.BytesIO(raw_bytes),
+        nrows=MAX_UPLOAD_CSV_ROWS + 1,
+        encoding="utf-8-sig",
+    )
+    if len(df) > MAX_UPLOAD_CSV_ROWS:
+        raise ValueError(f"Uploaded CSV exceeds the maximum allowed {MAX_UPLOAD_CSV_ROWS:,} rows.")
+    return df
 
 
-@st.cache_data
+@st.cache_data(max_entries=BATCH_CACHE_MAX_ENTRIES, ttl=BATCH_CACHE_TTL_SECONDS)
 def _cached_evaluate_batch(raw_df: pd.DataFrame) -> pd.DataFrame:
     """Evaluate a batch DataFrame and cache the results for unchanged inputs."""
     return evaluate_batch_dataframe(raw_df)
 
 
-@st.cache_data
+@st.cache_data(max_entries=BATCH_CACHE_MAX_ENTRIES, ttl=BATCH_CACHE_TTL_SECONDS)
 def _cached_summarize_by_county(results_df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate evaluated batch results by NY county with caching."""
     return summarize_by_county(results_df)
 
 
-@st.cache_data
+@st.cache_data(max_entries=BATCH_CACHE_MAX_ENTRIES, ttl=BATCH_CACHE_TTL_SECONDS)
 def _cached_summarize_by_region(results_df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate evaluated batch results by NY ESD region with caching."""
     return summarize_by_region(results_df)
@@ -429,13 +443,31 @@ def _load_batch_input() -> Tuple[pd.DataFrame, Tuple[Any, ...]]:
         type=["csv"],
         help=(
             "Required columns: business_name, county, nys_registered_business, "
-            "fte_count, gross_receipts, expense_description, expense_amount, expense_date"
+            "fte_count, gross_receipts, expense_description, expense_amount, expense_date. "
+            f"Max file size: {MAX_UPLOAD_CSV_BYTES // (1024 * 1024)} MiB; "
+            f"max rows: {MAX_UPLOAD_CSV_ROWS:,}."
         ),
     )
     if uploaded_file is None:
         return pd.DataFrame(), ("uploaded", None, "")
     raw_bytes = uploaded_file.getvalue()
-    raw_df = _load_uploaded_csv(raw_bytes)
+    if len(raw_bytes) > MAX_UPLOAD_CSV_BYTES:
+        max_mb = MAX_UPLOAD_CSV_BYTES // (1024 * 1024)
+        st.error(
+            f"Uploaded CSV is too large ({len(raw_bytes) / (1024 * 1024):.1f} MiB). "
+            f"Please upload a file smaller than {max_mb} MiB."
+        )
+        return pd.DataFrame(), ("uploaded", None, "")
+    try:
+        raw_df = _load_uploaded_csv(raw_bytes)
+    except (
+        pd.errors.ParserError,
+        pd.errors.EmptyDataError,
+        UnicodeDecodeError,
+        ValueError,
+    ) as exc:
+        st.error(f"Could not read uploaded CSV: {exc}")
+        return pd.DataFrame(), ("uploaded", None, "")
     digest = hashlib.sha256(raw_bytes).hexdigest()
     return raw_df, ("uploaded", uploaded_file.name, digest)
 

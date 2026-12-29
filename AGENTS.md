@@ -2,12 +2,15 @@
 
 ## Local Code Quality Checks
 
-Before committing or opening a pull request, run the exact lint, formatting, and pre-commit checks enforced by CI:
+Before committing or opening a pull request, run the exact lint, formatting, syntax, data provenance, and test checks enforced by CI:
 
 ```bash
 ruff check .
 ruff format --check .
 flake8 . --count --max-complexity=10 --max-line-length=127 --show-source --statistics
+python3 -m py_compile app.py batch_evaluator.py eligibility_validator.py tests/test_eligibility_validator.py scripts/verify_data_manifest.py
+python3 scripts/verify_data_manifest.py
+pytest -v
 pre-commit run --all-files
 ```
 
@@ -17,10 +20,12 @@ To automatically apply Ruff formatting fixes locally:
 ruff format .
 ```
 
-To run the test suite:
+## Data Provenance Verification
+
+Verify that bundled datasets (`data/sample_applications.csv`, `data/sample_applications.json`) and statutory rules (`config/ny_esd_rules.json`) match the SHA-256 checksums, schemas, and statutory bounds recorded in `data/data_manifest.json`:
 
 ```bash
-pytest
+python3 scripts/verify_data_manifest.py
 ```
 
 ## Local Script Verification
