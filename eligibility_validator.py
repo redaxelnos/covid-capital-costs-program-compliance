@@ -61,139 +61,13 @@ SAMPLE_APPLICATION = {
 }
 
 
-def _escalate_status(current, candidate):
-    """Enforce strict decision precedence: Denied > Manual Review > Approved."""
-    if _STATUS_PRIORITY[candidate] > _STATUS_PRIORITY[current]:
-        return candidate
-    return current
-
-
-def _is_valid_non_negative_number(value):
-    """Return True if value is a finite, non-negative int or float (excluding bool)."""
+def _is_valid_number(value: Any, allow_zero: bool = True) -> bool:
+    """Return True if value is a finite real number (excluding bool) within sign bounds."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return not (math.isnan(value) or math.isinf(value) or value < 0)
-
-
-def _validate_numeric_limit(applicant_data, field, max_value, limit_message, reasons):
-    """Validate presence, type, non-negativity, and upper statutory bound."""
-    if field not in applicant_data:
-        reasons.append(f"Missing required field: '{field}'.")
-        return "Denied"
-    value = applicant_data[field]
-    if not _is_valid_non_negative_number(value):
-        reasons.append(f"Field '{field}' must be a non-negative number.")
-        return "Denied"
-    if value > max_value:
-        reasons.append(limit_message)
-        return "Denied"
-    return "Approved"
-
-
-def _validate_nys_registration(applicant_data, reasons):
-    """Validate that nys_registered_business is present, boolean, and True."""
-    if "nys_registered_business" not in applicant_data:
-        reasons.append("Missing required field: 'nys_registered_business'.")
-        return "Denied"
-    registered = applicant_data["nys_registered_business"]
-    if not isinstance(registered, bool):
-        reasons.append("Field 'nys_registered_business' must be a boolean.")
-        return "Denied"
-    if not registered:
-        reasons.append("Applicant must be a registered business operating in New York State.")
-        return "Denied"
-    return "Approved"
-
-
-def _validate_expense_description(expense, index, reasons):
-    """Validate an expense item's description and return (status, label)."""
-    fallback = f"item #{index + 1}"
-    if "description" not in expense:
-        reasons.append(f"Expense at index {index} is missing required field: 'description'.")
-        return "Denied", fallback
-    description = expense["description"]
-    if not isinstance(description, str) or not description.strip():
-        reasons.append(f"Expense at index {index} field 'description' must be a non-empty string.")
-        return "Denied", fallback
-    return "Approved", description.strip()
-
-
-def _validate_expense_amount(expense, index, label, reasons):
-    """Validate an expense item's amount and return (status, valid_amount_or_none)."""
-    if "amount" not in expense:
-        reasons.append(f"Expense '{label}' (index {index}) is missing required field: 'amount'.")
-        return "Denied", None
-    amount = expense["amount"]
-    if not _is_valid_non_negative_number(amount):
-        reasons.append(
-            f"Expense '{label}' (index {index}) field 'amount' must be a non-negative number."
-        )
-        return "Denied", None
-    return "Approved", float(amount)
-
-
-def _validate_expense_date(expense, index, label, reasons):
-    """Validate an expense item's date and return (status, is_in_window)."""
-    if "date" not in expense:
-        reasons.append(f"Expense '{label}' (index {index}) is missing required field: 'date'.")
-        return "Denied", False
-    exp_date = _parse_iso_date(expense["date"])
-    if exp_date is None:
-        reasons.append(
-            f"Expense '{label}' (index {index}) has invalid date "
-            f"'{expense['date']}'; expected YYYY-MM-DD."
-        )
-        return "Denied", False
-    if not (PROGRAM_START_DATE <= exp_date <= PROGRAM_END_DATE):
-        reasons.append(f"Expense '{label}' dated {exp_date} is outside the statutory timeframe.")
-        return "Manual Review", False
-    return "Approved", True
-
-
-def _validate_expense_item(expense, index, reasons):
-    """Validate a single expense entry and return (status, eligible_amount)."""
-    if not isinstance(expense, dict):
-        reasons.append(f"Expense at index {index} must be a JSON object.")
-        return "Denied", 0.0
-
-    desc_status, label = _validate_expense_description(expense, index, reasons)
-    amt_status, amount = _validate_expense_amount(expense, index, label, reasons)
-    date_status, in_window = _validate_expense_date(expense, index, label, reasons)
-
-    item_status = _escalate_status(desc_status, amt_status)
-    item_status = _escalate_status(item_status, date_status)
-
-    if item_status == "Approved" and amount is not None and in_window:
-        return item_status, amount
-    return item_status, 0.0
-
-
-def _validate_expenses(applicant_data, reasons):
-    """Validate the expenses list, returning (status, eligible_total)."""
-    if "expenses" not in applicant_data:
-        reasons.append("Missing required field: 'expenses'.")
-        return "Denied", 0.0
-
-    expenses = applicant_data["expenses"]
-    if not isinstance(expenses, list):
-        reasons.append("Field 'expenses' must be a list.")
-        return "Denied", 0.0
-
-    status = "Approved"
-    eligible_expenses = 0.0
-    for index, expense in enumerate(expenses):
-        item_status, item_eligible = _validate_expense_item(expense, index, reasons)
-        status = _escalate_status(status, item_status)
-        eligible_expenses += item_eligible
-
-    if eligible_expenses < MIN_QUALIFYING_EXPENSE:
-        status = _escalate_status(status, "Denied")
-        reasons.append(
-            f"Total qualifying expenses (${eligible_expenses:,.2f}) are below the "
-            f"${MIN_QUALIFYING_EXPENSE:,.2f} minimum."
-        )
-
-    return status, eligible_expenses
+    if not math.isfinite(value):
+        return False
+    return value >= 0 if allow_zero else value > 0
 
 
 OUTCOME_PASS = "pass"
@@ -454,17 +328,16 @@ def _extract_business_name(applicant_data: Dict[str, Any], reasons: List[str]) -
 
 
 def _evaluate_fte(applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]) -> str:
-    """Evaluate Rule 1: Full-time employee count threshold."""
+    """Evaluate Rule 1: Full-time employee count threshold (fail-closed)."""
     if "fte_count" not in applicant_data:
-        reasons.append("Missing required field 'fte_count'.")
-        return OUTCOME_MANUAL_REVIEW
-    fte_count = _parse_non_negative_int(applicant_data["fte_count"])
-    if fte_count is None:
+        reasons.append("Missing required field: 'fte_count'.")
+        return OUTCOME_FAIL
+    fte_count = applicant_data["fte_count"]
+    if not _is_valid_number(fte_count, allow_zero=True):
         reasons.append(
-            f"Invalid 'fte_count' value ({applicant_data['fte_count']!r}): "
-            "expected a non-negative integer."
+            f"Invalid 'fte_count' value ({fte_count!r}): expected a finite non-negative number."
         )
-        return OUTCOME_MANUAL_REVIEW
+        return OUTCOME_FAIL
     if fte_count > rules.max_full_time_employees:
         reasons.append(f"Exceeds maximum FTE limit of {rules.max_full_time_employees}.")
         return OUTCOME_FAIL
@@ -474,17 +347,16 @@ def _evaluate_fte(applicant_data: Dict[str, Any], rules: RuleConfig, reasons: Li
 def _evaluate_gross_receipts(
     applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]
 ) -> str:
-    """Evaluate Rule 2: Gross receipts cap."""
+    """Evaluate Rule 2: Gross receipts cap (fail-closed)."""
     if "gross_receipts" not in applicant_data:
-        reasons.append("Missing required field 'gross_receipts'.")
-        return OUTCOME_MANUAL_REVIEW
-    receipts = _parse_non_negative_float(applicant_data["gross_receipts"])
-    if receipts is None:
+        reasons.append("Missing required field: 'gross_receipts'.")
+        return OUTCOME_FAIL
+    receipts = applicant_data["gross_receipts"]
+    if not _is_valid_number(receipts, allow_zero=True):
         reasons.append(
-            f"Invalid 'gross_receipts' value ({applicant_data['gross_receipts']!r}): "
-            "expected a non-negative number."
+            f"Invalid 'gross_receipts' value ({receipts!r}): expected a finite non-negative number."
         )
-        return OUTCOME_MANUAL_REVIEW
+        return OUTCOME_FAIL
     if receipts > rules.max_gross_receipts:
         reasons.append(f"Exceeds gross receipts limit of ${rules.max_gross_receipts:,.2f}.")
         return OUTCOME_FAIL
@@ -492,20 +364,62 @@ def _evaluate_gross_receipts(
 
 
 def _evaluate_nys_registration(applicant_data: Dict[str, Any], reasons: List[str]) -> str:
-    """Evaluate Rule 5: NYS business registration requirement."""
+    """Evaluate Rule 5: NYS business registration requirement (fail-closed)."""
     if "nys_registered_business" not in applicant_data:
-        reasons.append("Missing required field 'nys_registered_business'.")
-        return OUTCOME_MANUAL_REVIEW
-    registered = _parse_bool(applicant_data["nys_registered_business"])
-    if registered is None:
+        reasons.append("Missing required field: 'nys_registered_business'.")
+        return OUTCOME_FAIL
+    registered = applicant_data["nys_registered_business"]
+    if not isinstance(registered, bool):
         reasons.append(
-            f"Invalid 'nys_registered_business' value "
-            f"({applicant_data['nys_registered_business']!r}): expected a boolean."
+            f"Invalid 'nys_registered_business' value ({registered!r}): expected a boolean."
         )
-        return OUTCOME_MANUAL_REVIEW
+        return OUTCOME_FAIL
     if not registered:
         reasons.append("Applicant must be a registered business operating in New York State.")
         return OUTCOME_FAIL
+    return OUTCOME_PASS
+
+
+def _validate_expense_description(
+    expense: Dict[str, Any], index: int, reasons: List[str]
+) -> Tuple[str, bool]:
+    """Validate an expense item's description and return (display_label, is_valid)."""
+    fallback = f"Expense #{index + 1}"
+    if "description" not in expense:
+        reasons.append(f"Expense at index {index} is missing required field: 'description'.")
+        return fallback, False
+    raw_desc = expense["description"]
+    if not isinstance(raw_desc, str) or not raw_desc.strip():
+        reasons.append(f"Expense at index {index} field 'description' must be a non-empty string.")
+        return fallback, False
+    return raw_desc.strip(), True
+
+
+def _validate_expense_date(
+    expense: Dict[str, Any],
+    index: int,
+    label: str,
+    rules: RuleConfig,
+    reasons: List[str],
+) -> str:
+    """Validate an expense item's date and return OUTCOME_PASS, OUTCOME_MANUAL_REVIEW, or OUTCOME_FAIL."""
+    if "date" not in expense:
+        reasons.append(f"Expense '{label}' (index {index}) is missing required field: 'date'.")
+        return OUTCOME_FAIL
+    raw_date = expense["date"]
+    exp_date = _parse_iso_date(raw_date)
+    if exp_date is None:
+        reasons.append(
+            f"Expense '{label}' (index {index}) has invalid date "
+            f"({raw_date!r}); expected YYYY-MM-DD."
+        )
+        return OUTCOME_FAIL
+    if not (rules.program_start_date <= exp_date <= rules.program_end_date):
+        reasons.append(
+            f"Expense '{label}' dated {exp_date} is outside the statutory timeframe "
+            f"({rules.program_start_date} to {rules.program_end_date})."
+        )
+        return OUTCOME_MANUAL_REVIEW
     return OUTCOME_PASS
 
 
@@ -514,38 +428,35 @@ def _validate_single_expense(
     index: int,
     rules: RuleConfig,
     reasons: List[str],
-) -> Tuple[Optional[float], bool]:
-    """Validate one expense item; return (valid_amount_or_None, date_needs_review)."""
-    label = f"Expense #{index + 1}"
+) -> Tuple[float, bool, str]:
+    """Validate one expense item; return (qualifying_amount, has_item_fail, date_outcome)."""
     if not isinstance(expense, dict):
-        reasons.append(f"{label} must be an object with 'amount' and 'date'.")
-        return None, True
+        reasons.append(f"Expense at index {index} must be an object with 'amount' and 'date'.")
+        return 0.0, True, OUTCOME_FAIL
 
-    raw_desc = expense.get("description")
-    desc = raw_desc.strip() if isinstance(raw_desc, str) and raw_desc.strip() else label
+    desc, desc_valid = _validate_expense_description(expense, index, reasons)
+    has_item_fail = not desc_valid
 
-    amount = _parse_non_negative_float(expense.get("amount"))
-    if amount is None:
+    raw_amount = expense.get("amount")
+    if "amount" not in expense:
+        reasons.append(f"Expense '{desc}' (index {index}) is missing required field: 'amount'.")
+        has_item_fail = True
+        valid_amount: Optional[float] = None
+    elif not _is_valid_number(raw_amount, allow_zero=False):
         reasons.append(
-            f"Expense '{desc}' has invalid or missing amount ({expense.get('amount')!r})."
+            f"Expense '{desc}' (index {index}) field 'amount' ({raw_amount!r}) "
+            "must be a finite number greater than 0."
         )
+        has_item_fail = True
+        valid_amount = None
+    else:
+        valid_amount = float(raw_amount)
 
-    raw_date = expense.get("date")
-    exp_date = _parse_iso_date(raw_date)
-    date_review = False
-    if exp_date is None:
-        date_review = True
-        reasons.append(
-            f"Expense '{desc}' has invalid or missing date ({raw_date!r}); expected YYYY-MM-DD."
-        )
-    elif not (rules.program_start_date <= exp_date <= rules.program_end_date):
-        date_review = True
-        reasons.append(
-            f"Expense '{desc}' dated {exp_date} is outside the statutory timeframe "
-            f"({rules.program_start_date} to {rules.program_end_date})."
-        )
+    date_outcome = _validate_expense_date(expense, index, desc, rules, reasons)
 
-    return amount, date_review
+    if not has_item_fail and valid_amount is not None and date_outcome == OUTCOME_PASS:
+        return valid_amount, False, date_outcome
+    return 0.0, has_item_fail, date_outcome
 
 
 def _evaluate_expenses(
@@ -554,36 +465,45 @@ def _evaluate_expenses(
     """Evaluate Rules 3 & 4: Minimum qualifying expenses and expense date compliance."""
     if "expenses" not in applicant_data or not isinstance(applicant_data["expenses"], list):
         reasons.append("Missing or invalid required field 'expenses' (expected a list).")
-        return 0.0, OUTCOME_MANUAL_REVIEW, OUTCOME_MANUAL_REVIEW
+        return 0.0, OUTCOME_FAIL, OUTCOME_FAIL
 
-    total_expenses = 0.0
-    has_invalid_amount = False
+    qualifying_expenses = 0.0
+    has_item_fail = False
+    has_date_fail = False
     has_date_review = False
 
     for idx, expense in enumerate(applicant_data["expenses"]):
-        amount, date_review = _validate_single_expense(expense, idx, rules, reasons)
-        if amount is None:
-            has_invalid_amount = True
-        else:
-            total_expenses += amount
-        if date_review:
+        item_amount, item_fail, item_date_outcome = _validate_single_expense(
+            expense, idx, rules, reasons
+        )
+        qualifying_expenses += item_amount
+        if item_fail:
+            has_item_fail = True
+        if item_date_outcome == OUTCOME_FAIL:
+            has_date_fail = True
+        elif item_date_outcome == OUTCOME_MANUAL_REVIEW:
             has_date_review = True
 
-    total_expenses = round(total_expenses, 2)
-    date_outcome = OUTCOME_MANUAL_REVIEW if has_date_review else OUTCOME_PASS
+    qualifying_expenses = round(qualifying_expenses, 2)
+    if has_date_fail:
+        date_outcome = OUTCOME_FAIL
+    elif has_date_review:
+        date_outcome = OUTCOME_MANUAL_REVIEW
+    else:
+        date_outcome = OUTCOME_PASS
 
-    if has_invalid_amount:
-        min_outcome = OUTCOME_MANUAL_REVIEW
-    elif total_expenses < rules.min_qualifying_expense:
+    if qualifying_expenses < rules.min_qualifying_expense:
         reasons.append(
-            f"Total qualifying expenses (${total_expenses:,.2f}) are below the "
+            f"Total qualifying expenses (${qualifying_expenses:,.2f}) are below the "
             f"${rules.min_qualifying_expense:,.2f} minimum."
         )
+        min_outcome = OUTCOME_FAIL
+    elif has_item_fail:
         min_outcome = OUTCOME_FAIL
     else:
         min_outcome = OUTCOME_PASS
 
-    return total_expenses, min_outcome, date_outcome
+    return qualifying_expenses, min_outcome, date_outcome
 
 
 def _resolve_status(rule_results: Dict[str, str], has_field_review_flag: bool) -> str:
@@ -621,14 +541,14 @@ def validate_application(
         return {
             "applicant_id": "UNASSIGNED",
             "business_name": "Unknown Business",
-            "status": STATUS_MANUAL_REVIEW,
+            "status": STATUS_DENIED,
             "calculated_eligible_expenses": 0.0,
             "rule_results": {
-                "fte_limit": OUTCOME_MANUAL_REVIEW,
-                "gross_receipts_limit": OUTCOME_MANUAL_REVIEW,
-                "min_qualifying_expense": OUTCOME_MANUAL_REVIEW,
-                "expense_date_range": OUTCOME_MANUAL_REVIEW,
-                "nys_registration": OUTCOME_MANUAL_REVIEW,
+                "fte_limit": OUTCOME_FAIL,
+                "gross_receipts_limit": OUTCOME_FAIL,
+                "min_qualifying_expense": OUTCOME_FAIL,
+                "expense_date_range": OUTCOME_FAIL,
+                "nys_registration": OUTCOME_FAIL,
             },
             "reasons": ["Application record must be a valid object/dictionary."],
             "rule_version": active_rules.rule_version,
@@ -835,7 +755,7 @@ def format_text_report(result, business_name="Unknown Business"):
 
 def load_application(file_path):
     """Load an applicant JSON payload from disk."""
-    with open(file_path, "r", encoding="utf-8") as handle:
+    with open(file_path, encoding="utf-8") as handle:
         return json.load(handle)
 
 
@@ -869,10 +789,12 @@ def load_json_batch(file_path: Union[str, Path]) -> List[Any]:
 def _parse_csv_row_expense(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Extract a single flat expense entry from a CSV row if any expense field is populated."""
     desc = (row.get("expense_description") or "").strip()
-    amount = (row.get("expense_amount") or "").strip()
+    raw_amount = (row.get("expense_amount") or "").strip()
     date_val = (row.get("expense_date") or "").strip()
-    if not (desc or amount or date_val):
+    if not (desc or raw_amount or date_val):
         return None
+    parsed_amount = _parse_non_negative_float(raw_amount)
+    amount: Any = parsed_amount if parsed_amount is not None else raw_amount
     return {
         "description": desc,
         "amount": amount,
@@ -881,7 +803,7 @@ def _parse_csv_row_expense(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _parse_csv_expenses_column(raw_value: str) -> Any:
-    """Parse an inline JSON 'expenses' column in CSV, preserving invalid strings for review."""
+    """Parse an inline JSON 'expenses' column in CSV, preserving invalid strings for validation."""
     cleaned = raw_value.strip()
     if not cleaned:
         return []
@@ -891,12 +813,26 @@ def _parse_csv_expenses_column(raw_value: str) -> Any:
         return cleaned
 
 
+def _coerce_csv_field(key: str, raw_value: str) -> Any:
+    """Convert known typed CSV columns to native Python types when valid, else keep raw string."""
+    if key == "nys_registered_business":
+        parsed_bool = _parse_bool(raw_value)
+        return parsed_bool if parsed_bool is not None else raw_value
+    if key == "fte_count":
+        parsed_int = _parse_non_negative_int(raw_value)
+        return parsed_int if parsed_int is not None else raw_value
+    if key == "gross_receipts":
+        parsed_float = _parse_non_negative_float(raw_value)
+        return parsed_float if parsed_float is not None else raw_value
+    return raw_value
+
+
 def _build_csv_record(row: Dict[str, Any], applicant_id: str) -> Dict[str, Any]:
     """Create a base application dictionary from a CSV row, excluding sensitive PII fields."""
     record: Dict[str, Any] = {"applicant_id": applicant_id}
     for key in ("business_name", "nys_registered_business", "fte_count", "gross_receipts"):
         if key in row and row[key] is not None and str(row[key]).strip() != "":
-            record[key] = str(row[key]).strip()
+            record[key] = _coerce_csv_field(key, str(row[key]).strip())
 
     if "expenses" in row and row["expenses"] is not None:
         record["expenses"] = _parse_csv_expenses_column(str(row["expenses"]))

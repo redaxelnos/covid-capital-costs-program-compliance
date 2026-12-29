@@ -147,17 +147,17 @@ class ValidateApplicationTests(unittest.TestCase):
         self.assertEqual(result["applicant_id"], "UNASSIGNED")
         self.assertEqual(result["calculated_eligible_expenses"], 8500.0)
 
-    def test_malformed_date_routes_to_manual_review_without_crashing(self):
+    def test_malformed_date_fails_closed_without_crashing(self):
         app = _valid_application(
             expenses=[{"description": "Air Purifier", "amount": 3000.0, "date": "2021-13-45"}]
         )
         result = ev.validate_application(app)
-        self.assertEqual(result["status"], ev.STATUS_MANUAL_REVIEW)
-        self.assertEqual(result["rule_results"]["expense_date_range"], "manual_review")
-        self.assertEqual(result["calculated_eligible_expenses"], 3000.0)
+        self.assertEqual(result["status"], ev.STATUS_DENIED)
+        self.assertEqual(result["rule_results"]["expense_date_range"], "fail")
+        self.assertEqual(result["calculated_eligible_expenses"], 0.0)
         self.assertTrue(any("2021-13-45" in reason for reason in result["reasons"]))
 
-    def test_missing_and_invalid_fields_route_to_manual_review(self):
+    def test_missing_and_invalid_fields_fail_closed_as_denied(self):
         app = {
             "applicant_id": "APP-BAD",
             "business_name": "",
@@ -167,21 +167,22 @@ class ValidateApplicationTests(unittest.TestCase):
             "expenses": [{"description": "Barriers", "amount": "abc", "date": "2021-05-01"}],
         }
         result = ev.validate_application(app)
-        self.assertEqual(result["status"], ev.STATUS_MANUAL_REVIEW)
+        self.assertEqual(result["status"], ev.STATUS_DENIED)
+        self.assertEqual(result["calculated_eligible_expenses"], 0.0)
         self.assertEqual(result["business_name"], "Unknown Business")
-        self.assertEqual(result["rule_results"]["fte_limit"], "manual_review")
-        self.assertEqual(result["rule_results"]["gross_receipts_limit"], "manual_review")
-        self.assertEqual(result["rule_results"]["min_qualifying_expense"], "manual_review")
-        self.assertEqual(result["rule_results"]["nys_registration"], "manual_review")
+        self.assertEqual(result["rule_results"]["fte_limit"], "fail")
+        self.assertEqual(result["rule_results"]["gross_receipts_limit"], "fail")
+        self.assertEqual(result["rule_results"]["min_qualifying_expense"], "fail")
+        self.assertEqual(result["rule_results"]["nys_registration"], "fail")
         self.assertGreaterEqual(len(result["reasons"]), 5)
 
     def test_non_dict_application_handled_safely(self):
         result = ev.validate_application("not-a-dict")
-        self.assertEqual(result["status"], ev.STATUS_MANUAL_REVIEW)
+        self.assertEqual(result["status"], ev.STATUS_DENIED)
         self.assertEqual(result["calculated_eligible_expenses"], 0.0)
 
     def test_denied_precedence_not_overwritten_by_manual_review_date_flag(self):
-        # Exceeds FTE limit (Denied) AND has an out-of-range date + malformed date (Manual Review)
+        # Exceeds FTE limit (Denied) AND has an out-of-range date + malformed date
         app = _valid_application(
             fte_count=150,
             expenses=[
@@ -193,7 +194,7 @@ class ValidateApplicationTests(unittest.TestCase):
         self.assertEqual(result["status"], ev.STATUS_DENIED)
         self.assertEqual(result["calculated_eligible_expenses"], 0.0)
         self.assertEqual(result["rule_results"]["fte_limit"], "fail")
-        self.assertEqual(result["rule_results"]["expense_date_range"], "manual_review")
+        self.assertEqual(result["rule_results"]["expense_date_range"], "fail")
         self.assertTrue(any("FTE" in r for r in result["reasons"]))
         self.assertTrue(any("2021-13-45" in r for r in result["reasons"]))
 
@@ -226,8 +227,8 @@ class BatchAndCliTests(unittest.TestCase):
             stdout_text = stdout_buf.getvalue()
             self.assertIn("Total Screened: 4", stdout_text)
             self.assertIn("Approved:      1", stdout_text)
-            self.assertIn("Denied:        1", stdout_text)
-            self.assertIn("Manual Review: 2", stdout_text)
+            self.assertIn("Denied:        3", stdout_text)
+            self.assertIn("Manual Review: 0", stdout_text)
             # Ensure raw tax IDs from sample_batch.json are never printed to stdout
             self.assertNotIn("12-3456789", stdout_text)
             self.assertNotIn("98-7654321", stdout_text)
@@ -243,7 +244,7 @@ class BatchAndCliTests(unittest.TestCase):
             self.assertEqual(audit_json["metadata"]["total_records"], 4)
             self.assertEqual(
                 audit_json["metadata"]["summary"],
-                {"Approved": 1, "Denied": 1, "Manual Review": 2},
+                {"Approved": 1, "Denied": 3, "Manual Review": 0},
             )
             self.assertEqual(len(audit_json["decisions"]), 4)
             # Confirm no tax_id leaked into JSON audit export
@@ -261,9 +262,11 @@ class BatchAndCliTests(unittest.TestCase):
             self.assertEqual(by_id["APP-1002"]["status"], "Denied")
             self.assertEqual(by_id["APP-1002"]["rule_fte_limit"], "fail")
             self.assertEqual(by_id["APP-1002"]["rule_expense_date_range"], "manual_review")
-            # APP-1003 has malformed date 2021-13-45 -> Manual Review
-            self.assertEqual(by_id["APP-1003"]["status"], "Manual Review")
+            # APP-1003 has malformed date 2021-13-45 -> fail-closed Denied
+            self.assertEqual(by_id["APP-1003"]["status"], "Denied")
             self.assertIn("2021-13-45", by_id["APP-1003"]["reasons"])
+            # APP-1004 has only out-of-window expense ($0 in-window) -> Denied
+            self.assertEqual(by_id["APP-1004"]["status"], "Denied")
 
     def test_cli_csv_batch_groups_multi_row_expenses_and_handles_bad_rows(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -287,8 +290,9 @@ class BatchAndCliTests(unittest.TestCase):
             self.assertEqual(by_id["CSV-2001"]["status"], "Approved")
             self.assertEqual(by_id["CSV-2001"]["calculated_eligible_expenses"], 8500.0)
             self.assertEqual(by_id["CSV-2002"]["status"], "Denied")
-            self.assertEqual(by_id["CSV-2003"]["status"], "Manual Review")
-            self.assertEqual(by_id["CSV-2004"]["status"], "Manual Review")
+            # CSV-2003 has invalid amount ("not-a-number") and CSV-2004 has invalid date -> Denied
+            self.assertEqual(by_id["CSV-2003"]["status"], "Denied")
+            self.assertEqual(by_id["CSV-2004"]["status"], "Denied")
 
     def test_cli_custom_rule_file_and_invalid_rule_file_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -327,9 +331,10 @@ class BatchAndCliTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             self.assertIn("Rule Version: custom-2025.1", proc.stdout)
-            # Under expanded rules, APP-1001, APP-1002, and APP-1004 are Approved; APP-1003 is Manual Review
+            # Under expanded rules, APP-1001, APP-1002, and APP-1004 are Approved; APP-1003 is Denied (bad date)
             self.assertIn("Approved:      3", proc.stdout)
-            self.assertIn("Manual Review: 1", proc.stdout)
+            self.assertIn("Denied:        1", proc.stdout)
+            self.assertIn("Manual Review: 0", proc.stdout)
 
             # Invalid rule config exits non-zero with clear stderr error
             invalid_rule_path = Path(tmpdir) / "invalid_rules.json"
