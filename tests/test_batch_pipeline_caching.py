@@ -283,3 +283,183 @@ def test_streamlit_reruns_hit_cache_and_defer_batch_audit_exports():
         at.multiselect[0].set_value(["Denied"]).run()
         assert not at.exception
         assert streamlit_app.EXPORT_CACHE_SESSION_KEY not in at.session_state
+
+
+def _hex_to_relative_luminance(hex_color: str) -> float:
+    """Compute WCAG 2.2 relative luminance for a #RRGGBB hex color."""
+    cleaned = hex_color.lstrip("#")
+    channels = []
+    for start, end in ((0, 2), (2, 4), (4, 6)):
+        srgb = int(cleaned[start:end], 16) / 255.0
+        linear = srgb / 12.92 if srgb <= 0.04045 else ((srgb + 0.055) / 1.055) ** 2.4
+        channels.append(linear)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _contrast_ratio(hex_a: str, hex_b: str) -> float:
+    """Compute WCAG 2.2 contrast ratio between two #RRGGBB hex colors."""
+    lum_a = _hex_to_relative_luminance(hex_a)
+    lum_b = _hex_to_relative_luminance(hex_b)
+    lighter, darker = max(lum_a, lum_b), min(lum_a, lum_b)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_chart_palettes_meet_wcag_contrast_against_white():
+    """STATUS_COLORS and REGIONAL_APPROVAL_COLOR_SCALE stops must meet >= 3.0:1 against #FFFFFF."""
+    assert streamlit_app.STATUS_COLORS["Manual Review"] == "#C45100"
+    for status, color in streamlit_app.STATUS_COLORS.items():
+        ratio = _contrast_ratio(color, "#FFFFFF")
+        assert ratio >= 4.5, f"{status} ({color}) contrast ratio {ratio:.2f}:1 is below 4.5:1"
+
+    assert len(streamlit_app.REGIONAL_APPROVAL_COLOR_SCALE) >= 5
+    for stop_color in streamlit_app.REGIONAL_APPROVAL_COLOR_SCALE:
+        ratio = _contrast_ratio(stop_color, "#FFFFFF")
+        assert ratio >= 3.0, (
+            f"Regional stop {stop_color} contrast ratio {ratio:.2f}:1 is below 3.0:1"
+        )
+
+
+def test_batch_figures_include_patterns_borders_and_approval_labels():
+    """fig_status encodes status via patterns, white borders, and labels; fig_region prints approval rates."""
+    custom_df = pd.DataFrame(
+        [
+            {
+                "application_id": "A-1",
+                "business_name": "Alpha LLC",
+                "county": "New York",
+                "nys_registered_business": True,
+                "fte_count": 10,
+                "gross_receipts": 500000.0,
+                "expense_description": "Air Purifier",
+                "expense_amount": 3000.0,
+                "expense_date": "2021-06-15",
+            },
+            {
+                "application_id": "A-2",
+                "business_name": "Beta LLC",
+                "county": "New York",
+                "nys_registered_business": True,
+                "fte_count": 10,
+                "gross_receipts": 500000.0,
+                "expense_description": "Qualifying Expense",
+                "expense_amount": 3000.0,
+                "expense_date": "2021-06-15",
+            },
+            {
+                "application_id": "A-2",
+                "business_name": "Beta LLC",
+                "county": "New York",
+                "nys_registered_business": True,
+                "fte_count": 10,
+                "gross_receipts": 500000.0,
+                "expense_description": "Out-of-Window Expense",
+                "expense_amount": 1000.0,
+                "expense_date": "2020-11-01",
+            },
+            {
+                "application_id": "A-3",
+                "business_name": "Gamma LLC",
+                "county": "Erie",
+                "nys_registered_business": True,
+                "fte_count": 150,
+                "gross_receipts": 500000.0,
+                "expense_description": "HVAC",
+                "expense_amount": 4000.0,
+                "expense_date": "2021-06-15",
+            },
+        ]
+    )
+    results_df = be.evaluate_batch_dataframe(custom_df)
+    county_summary = be.summarize_by_county(results_df)
+    region_summary = be.summarize_by_region(results_df)
+
+    fig_status, _, fig_region = streamlit_app._build_batch_figures(
+        results_df, county_summary, region_summary
+    )
+
+    traces_by_name = {trace.name: trace for trace in fig_status.data}
+    assert set(traces_by_name.keys()) == {"Approved", "Manual Review", "Denied"}
+    for status, expected_shape in streamlit_app.STATUS_PATTERNS.items():
+        trace = traces_by_name[status]
+        assert trace.marker.pattern.shape == expected_shape
+        assert trace.marker.line.color == "#FFFFFF"
+        assert trace.marker.line.width == 2
+        assert len(trace.text) > 0
+
+    region_trace = fig_region.data[0]
+    assert "%{customdata[0]:.1f}%" in region_trace.texttemplate
+    assert region_trace.customdata is not None
+    assert len(region_trace.customdata) == len(region_summary)
+    assert region_trace.marker.line.color == "#0F172A"
+    assert region_trace.marker.line.width == 1
+    scale_colors = [color for _, color in fig_region.layout.coloraxis.colorscale]
+    assert scale_colors == streamlit_app.REGIONAL_APPROVAL_COLOR_SCALE
+
+
+def test_chart_summaries_handle_empty_single_region_and_missing_statuses():
+    """Summary helpers handle empty datasets, single-region datasets, and absent status categories."""
+    empty_results = be.evaluate_batch_dataframe(pd.DataFrame(columns=be.REQUIRED_CSV_COLUMNS))
+    empty_county = be.summarize_by_county(empty_results)
+    empty_region = be.summarize_by_region(empty_results)
+
+    assert "No applications" in streamlit_app._build_status_chart_summary(
+        empty_results, empty_county
+    )
+    assert "No eligible capital costs" in streamlit_app._build_eligible_chart_summary(empty_county)
+    assert "No regional compliance data" in streamlit_app._build_region_chart_summary(empty_region)
+
+    single_region_df = pd.DataFrame(
+        [
+            {
+                "application_id": "SINGLE-1",
+                "business_name": "Solo Cafe LLC",
+                "county": "Albany",
+                "nys_registered_business": True,
+                "fte_count": 8,
+                "gross_receipts": 300000.0,
+                "expense_description": "Air Filtration",
+                "expense_amount": 4500.0,
+                "expense_date": "2021-05-01",
+            }
+        ]
+    )
+    results_df = be.evaluate_batch_dataframe(single_region_df)
+    county_summary = be.summarize_by_county(results_df)
+    region_summary = be.summarize_by_region(results_df)
+
+    status_summary = streamlit_app._build_status_chart_summary(results_df, county_summary)
+    eligible_summary = streamlit_app._build_eligible_chart_summary(county_summary)
+    region_text = streamlit_app._build_region_chart_summary(region_summary)
+
+    assert "Approved: 1" in status_summary
+    assert "Manual Review: 0" in status_summary
+    assert "Denied: 0" in status_summary
+    assert "Albany" in eligible_summary
+    assert "$4,500" in eligible_summary
+    assert "Capital Region" in region_text
+    assert "100.0%" in region_text
+
+
+def test_streamlit_renders_chart_summaries_and_regional_html_table():
+    """AppTest renders accessible chart text summaries and the semantic Regional Compliance Summary table."""
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
+    at.run()
+    assert not at.exception
+
+    caption_texts = [caption.value for caption in at.caption]
+    assert any(
+        "applications across" in text and "Top counties by volume:" in text
+        for text in caption_texts
+    )
+    assert any("total eligible capital costs across" in text for text in caption_texts)
+    assert any(
+        "NY ESD regions" in text and "Approval rates range from" in text for text in caption_texts
+    )
+
+    markdown_texts = [md.value for md in at.markdown]
+    assert any("Regional Compliance Summary" in text for text in markdown_texts)
+    assert len(at.table) >= 1
+    regional_table_df = at.table[0].value
+    assert len(regional_table_df) == 10
+    assert "Approval Rate (%)" in regional_table_df.columns
+    assert "Eligible Capital Costs" in regional_table_df.columns

@@ -39,9 +39,24 @@ EXPORT_CACHE_SESSION_KEY = "batch_audit_export_cache"
 
 STATUS_COLORS = {
     "Approved": "#2E7D32",
-    "Manual Review": "#ED6C02",
+    "Manual Review": "#C45100",
     "Denied": "#D32F2F",
 }
+
+STATUS_PATTERN_SEQUENCE = ["", "/", "x"]
+STATUS_PATTERNS = {
+    "Approved": "",
+    "Manual Review": "/",
+    "Denied": "x",
+}
+
+REGIONAL_APPROVAL_COLOR_SCALE = [
+    "#267D88",
+    "#1E687B",
+    "#17546D",
+    "#10405E",
+    "#0A2D4D",
+]
 
 
 def configure_page() -> None:
@@ -343,10 +358,99 @@ def _load_batch_input() -> Tuple[pd.DataFrame, Tuple[Any, ...]]:
     return raw_df, ("uploaded", uploaded_file.name, digest)
 
 
-def _render_batch_charts(
+def _build_status_chart_summary(results_df: pd.DataFrame, county_summary: pd.DataFrame) -> str:
+    """Build a concise text alternative summarizing applications by status and county."""
+    if results_df.empty or county_summary.empty:
+        return "Summary: No applications available to chart by county and compliance status."
+
+    status_counts = results_df["status"].value_counts().to_dict()
+    status_parts = [f"{status}: {int(status_counts.get(status, 0))}" for status in STATUS_ORDER]
+    top_counties = county_summary.sort_values(
+        by=["total_applications", "total_eligible_expenses", "county"],
+        ascending=[False, False, True],
+    ).head(3)
+    top_county_text = ", ".join(
+        f"{row['county']} ({int(row['total_applications'])})" for _, row in top_counties.iterrows()
+    )
+    return (
+        f"Chart summary ({len(results_df)} applications across {len(county_summary)} counties): "
+        f"{', '.join(status_parts)}. Top counties by volume: {top_county_text}."
+    )
+
+
+def _build_eligible_chart_summary(county_summary: pd.DataFrame) -> str:
+    """Build a concise text alternative summarizing eligible capital costs by county."""
+    if county_summary.empty:
+        return "Summary: No eligible capital costs available to chart by county."
+
+    total_eligible = float(county_summary["total_eligible_expenses"].sum())
+    top_counties = county_summary.sort_values(
+        by=["total_eligible_expenses", "total_applications", "county"],
+        ascending=[False, False, True],
+    ).head(3)
+    top_text = ", ".join(
+        f"{row['county']} ({row['region']}: ${float(row['total_eligible_expenses']):,.0f})"
+        for _, row in top_counties.iterrows()
+    )
+    return (
+        f"Chart summary: ${total_eligible:,.2f} total eligible capital costs across "
+        f"{len(county_summary)} counties. Top counties: {top_text}."
+    )
+
+
+def _build_region_chart_summary(region_summary: pd.DataFrame) -> str:
+    """Build a concise text alternative summarizing regional eligible costs and approval rates."""
+    if region_summary.empty:
+        return "Summary: No regional compliance data available to chart."
+
+    top_region = region_summary.iloc[0]
+    min_rate = float(region_summary["approval_rate_pct"].min())
+    max_rate = float(region_summary["approval_rate_pct"].max())
+
+    if len(region_summary) == 1 or min_rate == max_rate:
+        rate_summary = f"Approval rate is {max_rate:.1f}% across all represented regions."
+    else:
+        highest_regions = region_summary.loc[
+            region_summary["approval_rate_pct"] == max_rate, "region"
+        ].tolist()
+        lowest_regions = region_summary.loc[
+            region_summary["approval_rate_pct"] == min_rate, "region"
+        ].tolist()
+        rate_summary = (
+            f"Approval rates range from {min_rate:.1f}% ({', '.join(lowest_regions)}) "
+            f"to {max_rate:.1f}% ({', '.join(highest_regions)})."
+        )
+
+    return (
+        f"Chart summary ({len(region_summary)} NY ESD regions): Highest eligible capital costs in "
+        f"{top_region['region']} (${float(top_region['total_eligible_expenses']):,.0f}, "
+        f"{int(top_region['total_applications'])} apps, {float(top_region['approval_rate_pct']):.1f}% "
+        f"approved). {rate_summary}"
+    )
+
+
+def _format_regional_summary_table(region_summary: pd.DataFrame) -> pd.DataFrame:
+    """Format regional compliance metrics for rendering in a semantic HTML table."""
+    display_df = pd.DataFrame(
+        {
+            "NY ESD Region": region_summary["region"],
+            "Applications": region_summary["total_applications"].astype(int),
+            "Approved": region_summary["Approved"].astype(int),
+            "Manual Review": region_summary["Manual Review"].astype(int),
+            "Denied": region_summary["Denied"].astype(int),
+            "Approval Rate (%)": region_summary["approval_rate_pct"].map(lambda val: f"{val:.1f}%"),
+            "Eligible Capital Costs": region_summary["total_eligible_expenses"].map(
+                lambda val: f"${val:,.2f}"
+            ),
+        }
+    )
+    return display_df.set_index("NY ESD Region")
+
+
+def _build_batch_figures(
     results_df: pd.DataFrame, county_summary: pd.DataFrame, region_summary: pd.DataFrame
-) -> None:
-    """Render interactive county-level and regional compliance summary charts."""
+) -> Tuple[Any, Any, Any]:
+    """Construct accessible Plotly figures for county and regional compliance summaries."""
     status_by_county = (
         results_df.groupby(["county", "status"], as_index=False)
         .size()
@@ -357,18 +461,29 @@ def _render_batch_charts(
         x="county",
         y="applications",
         color="status",
+        pattern_shape="status",
+        pattern_shape_sequence=STATUS_PATTERN_SEQUENCE,
+        pattern_shape_map=STATUS_PATTERNS,
+        text="applications",
         title="Applications by Compliance Status per NY County",
         labels={"county": "NY County", "applications": "Applications", "status": "Status"},
         category_orders={"status": STATUS_ORDER},
         color_discrete_map=STATUS_COLORS,
         barmode="stack",
     )
-    fig_status.update_traces(offsetgroup=0)
+    fig_status.update_traces(
+        offsetgroup=0,
+        marker_line_color="#FFFFFF",
+        marker_line_width=2,
+        textposition="auto",
+    )
     fig_status.update_layout(
         xaxis_tickangle=-40,
         yaxis_dtick=1,
         bargap=0.25,
         legend_title_text="Status",
+        uniformtext_minsize=8,
+        uniformtext_mode="hide",
         height=420,
     )
 
@@ -394,17 +509,14 @@ def _render_batch_charts(
         height=420,
     )
 
-    chart_col1, chart_col2 = st.columns(2)
-    chart_col1.plotly_chart(fig_status, use_container_width=True)
-    chart_col2.plotly_chart(fig_eligible, use_container_width=True)
-
     fig_region = px.bar(
         region_summary,
         x="region",
         y="total_eligible_expenses",
         text="total_applications",
         color="approval_rate_pct",
-        color_continuous_scale="Tealgrn",
+        custom_data=["approval_rate_pct"],
+        color_continuous_scale=REGIONAL_APPROVAL_COLOR_SCALE,
         title="Regional Distribution of Eligible Capital Costs & Approval Rate Across NY ESD Regions",
         labels={
             "region": "NY ESD Region",
@@ -412,9 +524,40 @@ def _render_batch_charts(
             "approval_rate_pct": "Approval Rate (%)",
         },
     )
-    fig_region.update_traces(texttemplate="%{text} apps", textposition="outside")
-    fig_region.update_layout(xaxis_tickangle=-25, yaxis_tickprefix="$", yaxis_tickformat=",.0f")
+    fig_region.update_traces(
+        texttemplate="%{text} apps (%{customdata[0]:.1f}%)",
+        textposition="outside",
+        cliponaxis=False,
+        marker_line_color="#0F172A",
+        marker_line_width=1,
+    )
+    fig_region.update_layout(
+        xaxis_tickangle=-25,
+        yaxis_tickprefix="$",
+        yaxis_tickformat=",.0f",
+        uniformtext_minsize=8,
+        uniformtext_mode="hide",
+        margin={"t": 70},
+    )
+    return fig_status, fig_eligible, fig_region
+
+
+def _render_batch_charts(
+    results_df: pd.DataFrame, county_summary: pd.DataFrame, region_summary: pd.DataFrame
+) -> None:
+    """Render interactive county-level and regional compliance summary charts."""
+    fig_status, fig_eligible, fig_region = _build_batch_figures(
+        results_df, county_summary, region_summary
+    )
+
+    chart_col1, chart_col2 = st.columns(2)
+    chart_col1.plotly_chart(fig_status, use_container_width=True)
+    chart_col1.caption(_build_status_chart_summary(results_df, county_summary))
+    chart_col2.plotly_chart(fig_eligible, use_container_width=True)
+    chart_col2.caption(_build_eligible_chart_summary(county_summary))
+
     st.plotly_chart(fig_region, use_container_width=True)
+    st.caption(_build_region_chart_summary(region_summary))
 
 
 def _render_batch_audit_export(
@@ -495,6 +638,9 @@ def render_batch_analysis_tab() -> None:
 
     st.divider()
     _render_batch_charts(results_df, county_summary, region_summary)
+
+    st.markdown("### Regional Compliance Summary")
+    st.table(_format_regional_summary_table(region_summary))
 
     st.markdown("### County-Level Compliance Summary")
     st.dataframe(
