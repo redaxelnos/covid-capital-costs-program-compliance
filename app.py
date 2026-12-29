@@ -36,6 +36,8 @@ from eligibility_validator import (
 
 SAMPLE_DATA_PATH = Path(__file__).resolve().parent / "data" / "sample_applications.csv"
 EXPORT_CACHE_SESSION_KEY = "batch_audit_export_cache"
+EXPENSE_ROWS_SESSION_KEY = "single_expense_rows"
+EXPENSE_NEXT_ID_SESSION_KEY = "single_expense_next_id"
 MAX_UPLOAD_CSV_BYTES = 5 * 1024 * 1024  # 5 MiB
 MAX_UPLOAD_CSV_ROWS = 10_000
 BATCH_CACHE_MAX_ENTRIES = 16
@@ -96,6 +98,114 @@ def _default_expenses_df() -> pd.DataFrame:
     )
 
 
+def _ensure_expense_rows_state() -> List[Dict[str, Any]]:
+    """Initialize and return session-state expense rows with stable monotonic IDs."""
+    if EXPENSE_ROWS_SESSION_KEY not in st.session_state:
+        default_records = _default_expenses_df().to_dict(orient="records")
+        st.session_state[EXPENSE_ROWS_SESSION_KEY] = [
+            {
+                "id": idx + 1,
+                "description": str(record["description"]),
+                "amount": float(record["amount"]),
+                "date": record["date"],
+            }
+            for idx, record in enumerate(default_records)
+        ]
+        st.session_state[EXPENSE_NEXT_ID_SESSION_KEY] = len(default_records) + 1
+    elif EXPENSE_NEXT_ID_SESSION_KEY not in st.session_state:
+        existing_rows = st.session_state[EXPENSE_ROWS_SESSION_KEY]
+        st.session_state[EXPENSE_NEXT_ID_SESSION_KEY] = (
+            max((int(row["id"]) for row in existing_rows), default=0) + 1
+        )
+    return st.session_state[EXPENSE_ROWS_SESSION_KEY]
+
+
+def _add_expense_row() -> None:
+    """Append a new blank expense row with the next monotonic integer ID."""
+    rows = _ensure_expense_rows_state()
+    next_id = int(st.session_state[EXPENSE_NEXT_ID_SESSION_KEY])
+    st.session_state[EXPENSE_NEXT_ID_SESSION_KEY] = next_id + 1
+    rows.append(
+        {
+            "id": next_id,
+            "description": "",
+            "amount": None,
+            "date": PROGRAM_START_DATE,
+        }
+    )
+
+
+def _remove_expense_row(row_id: int) -> None:
+    """Remove the expense row matching row_id and clean up its widget keys."""
+    rows = _ensure_expense_rows_state()
+    st.session_state[EXPENSE_ROWS_SESSION_KEY] = [row for row in rows if row["id"] != row_id]
+    for prefix in ("expense_description_", "expense_amount_", "expense_date_"):
+        st.session_state.pop(f"{prefix}{row_id}", None)
+
+
+def _render_expense_rows_editor() -> pd.DataFrame:
+    """Render keyboard-operable native expense inputs and return a DataFrame of rows."""
+    st.subheader("Itemized Qualifying Capital Expenses")
+    st.markdown(
+        f"Amount and date are required for each expense. Enter dates in `YYYY-MM-DD` format "
+        f"within the qualifying window (`{PROGRAM_START_DATE.isoformat()}` to "
+        f"`{PROGRAM_END_DATE.isoformat()}`). Total qualifying expenses must be at least "
+        f"`${MIN_QUALIFYING_EXPENSE:,.2f}`."
+    )
+
+    rows = _ensure_expense_rows_state()
+    collected_rows: List[Dict[str, Any]] = []
+
+    if not rows:
+        st.info("No itemized expenses added. Use 'Add expense' below to add a row.")
+
+    for position, row in enumerate(rows, start=1):
+        row_id = row["id"]
+        desc_col, amt_col, date_col, action_col = st.columns([3, 2, 2, 1.5])
+        description = desc_col.text_input(
+            f"Expense {position} description",
+            value=row["description"],
+            key=f"expense_description_{row_id}",
+            placeholder="e.g., HVAC Air Purifier Installation",
+        )
+        amount = amt_col.number_input(
+            f"Expense {position} amount ($)",
+            min_value=0.0,
+            value=row["amount"],
+            step=100.0,
+            format="%.2f",
+            key=f"expense_amount_{row_id}",
+            placeholder="0.00",
+        )
+        expense_date = date_col.date_input(
+            f"Expense {position} date (YYYY-MM-DD)",
+            value=row["date"],
+            format="YYYY-MM-DD",
+            key=f"expense_date_{row_id}",
+        )
+        action_col.button(
+            f"Remove expense {position}",
+            key=f"remove_expense_{row_id}",
+            on_click=_remove_expense_row,
+            args=(row_id,),
+            use_container_width=True,
+        )
+
+        row["description"] = description
+        row["amount"] = amount
+        row["date"] = expense_date
+        collected_rows.append(
+            {
+                "description": description,
+                "amount": amount,
+                "date": expense_date,
+            }
+        )
+
+    st.button("Add expense", key="add_expense_row", on_click=_add_expense_row)
+    return pd.DataFrame(collected_rows, columns=["description", "amount", "date"])
+
+
 def _extract_valid_expenses(edited_df: pd.DataFrame) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Convert editable expense table rows into validator payloads and warnings."""
     expenses: List[Dict[str, Any]] = []
@@ -153,7 +263,7 @@ def _render_status_banner(status: str) -> None:
 
 def render_single_applicant_tab() -> None:
     """Render the interactive single-applicant eligibility check experience."""
-    st.subheader("Single Applicant Eligibility Check")
+    st.header("Single Applicant Eligibility Check")
     st.write(
         "Adjust business profile fields and itemized COVID-19 capital expenses below to "
         "evaluate NY ESD compliance rules in real time."
@@ -185,20 +295,7 @@ def render_single_applicant_tab() -> None:
             format="%.2f",
         )
 
-    st.markdown("**Itemized Qualifying Capital Expenses**")
-    edited_expenses = st.data_editor(
-        _default_expenses_df(),
-        num_rows="dynamic",
-        use_container_width=True,
-        column_config={
-            "description": st.column_config.TextColumn("Expense Description", required=True),
-            "amount": st.column_config.NumberColumn(
-                "Amount ($)", min_value=0.0, step=100.0, format="$%.2f", required=True
-            ),
-            "date": st.column_config.DateColumn("Expense Date", format="YYYY-MM-DD", required=True),
-        },
-        key="single_expenses_editor",
-    )
+    edited_expenses = _render_expense_rows_editor()
 
     expenses, parse_warnings = _extract_valid_expenses(edited_expenses)
     for warning_msg in parse_warnings:
@@ -223,12 +320,12 @@ def render_single_applicant_tab() -> None:
     m3.metric("Submitted Expenses", f"${submitted_total:,.2f}")
     m4.metric("Statutory Notices", len(result["reasons"]))
 
+    st.subheader("Statutory Reason Codes / Notices")
     if result["reasons"]:
-        st.markdown("**Statutory Reason Codes / Notices**")
         for reason in result["reasons"]:
             st.markdown(f"- {reason}")
     else:
-        st.markdown("**Statutory Reason Codes / Notices:** None — all checks passed.")
+        st.write("None — all checks passed.")
 
     single_results_df = pd.DataFrame(
         [
@@ -491,7 +588,7 @@ def _render_batch_audit_export(
 
 def render_batch_analysis_tab() -> None:
     """Render batch CSV evaluation, county analytics, and audit report export."""
-    st.subheader("Batch CSV Evaluation & NY County Analytics")
+    st.header("Batch CSV Evaluation & NY County Analytics")
 
     raw_df, dataset_signature = _load_batch_input()
     if raw_df.empty:
@@ -528,7 +625,7 @@ def render_batch_analysis_tab() -> None:
     st.divider()
     _render_batch_charts(results_df, county_summary, region_summary)
 
-    st.markdown("### County-Level Compliance Summary")
+    st.subheader("County-Level Compliance Summary")
     st.dataframe(
         county_summary,
         use_container_width=True,
@@ -546,7 +643,7 @@ def render_batch_analysis_tab() -> None:
         },
     )
 
-    st.markdown("### Evaluated Applications & Audit Report Export")
+    st.subheader("Evaluated Applications & Audit Report Export")
     filter_col1, filter_col2 = st.columns(2)
     selected_statuses = filter_col1.multiselect(
         "Filter by Status", options=STATUS_ORDER, default=STATUS_ORDER
