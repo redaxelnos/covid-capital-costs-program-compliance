@@ -456,8 +456,8 @@ def test_streamlit_renders_chart_summaries_and_regional_html_table():
         "NY ESD regions" in text and "Approval rates range from" in text for text in caption_texts
     )
 
-    markdown_texts = [md.value for md in at.markdown]
-    assert any("Regional Compliance Summary" in text for text in markdown_texts)
+    subheader_texts = [sh.value for sh in at.subheader]
+    assert "Regional Compliance Summary" in subheader_texts
     assert len(at.table) >= 1
     regional_table_df = at.table[0].value
     assert len(regional_table_df) == 10
