@@ -16,9 +16,10 @@ import functools
 import json
 import math
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any
 
 # --- Default Statutory Parameters (Backwards-compatible module constants) ---
 DEFAULT_RULES_PATH = Path(__file__).resolve().parent / "config" / "ny_esd_rules.json"
@@ -136,7 +137,7 @@ class RuleConfig:
     program_name: str = "NY ESD COVID-19 Capital Costs Tax Credit Program"
 
 
-def _format_utc_timestamp(dt: Optional[datetime.datetime] = None) -> str:
+def _format_utc_timestamp(dt: datetime.datetime | None = None) -> str:
     """Return an ISO-8601 UTC timestamp string (e.g., 2026-12-28T18:30:00Z)."""
     current = dt if dt is not None else datetime.datetime.now(datetime.timezone.utc)
     if current.tzinfo is None:
@@ -146,7 +147,7 @@ def _format_utc_timestamp(dt: Optional[datetime.datetime] = None) -> str:
     return current.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _parse_iso_date(value: Any) -> Optional[datetime.date]:
+def _parse_iso_date(value: Any) -> datetime.date | None:
     """Parse a strict YYYY-MM-DD date string or date object; return None if invalid."""
     if isinstance(value, datetime.datetime):
         return None
@@ -169,7 +170,7 @@ def _parse_iso_date(value: Any) -> Optional[datetime.date]:
         return None
 
 
-def _parse_non_negative_int(value: Any) -> Optional[int]:
+def _parse_non_negative_int(value: Any) -> int | None:
     """Parse a non-negative integer (rejecting booleans and fractional floats)."""
     if isinstance(value, bool) or value is None:
         return None
@@ -183,7 +184,7 @@ def _parse_non_negative_int(value: Any) -> Optional[int]:
     return None
 
 
-def _parse_non_negative_float(value: Any) -> Optional[float]:
+def _parse_non_negative_float(value: Any) -> float | None:
     """Parse a finite non-negative float (rejecting booleans, NaN, and Inf)."""
     if isinstance(value, bool) or value is None:
         return None
@@ -204,7 +205,7 @@ def _parse_non_negative_float(value: Any) -> Optional[float]:
     return parsed
 
 
-def _parse_bool(value: Any) -> Optional[bool]:
+def _parse_bool(value: Any) -> bool | None:
     """Parse a boolean or standard CSV boolean string."""
     if isinstance(value, bool):
         return value
@@ -217,7 +218,7 @@ def _parse_bool(value: Any) -> Optional[bool]:
     return None
 
 
-def _parse_rule_date_window(raw_rules: Dict[str, Any]) -> Tuple[datetime.date, datetime.date]:
+def _parse_rule_date_window(raw_rules: dict[str, Any]) -> tuple[datetime.date, datetime.date]:
     """Validate and return (program_start_date, program_end_date) from raw rule config."""
     start_date = _parse_iso_date(raw_rules["program_start_date"])
     if start_date is None:
@@ -292,7 +293,7 @@ def _load_rules_cached(resolved_path_str: str, mtime_ns: int, size: int) -> Rule
     return parse_rules_dict(raw_data)
 
 
-def load_rules(rules_path: Optional[Union[str, Path]] = None) -> RuleConfig:
+def load_rules(rules_path: str | Path | None = None) -> RuleConfig:
     """Load and validate a statutory rule configuration JSON file."""
     path = Path(rules_path) if rules_path is not None else DEFAULT_RULES_PATH
     if not path.is_file():
@@ -319,7 +320,7 @@ def get_default_rules() -> RuleConfig:
     )
 
 
-def _coerce_rules(rules: Optional[Union[RuleConfig, Dict[str, Any]]]) -> RuleConfig:
+def _coerce_rules(rules: RuleConfig | dict[str, Any] | None) -> RuleConfig:
     """Coerce None, dict, or RuleConfig into a validated RuleConfig."""
     if rules is None:
         return get_default_rules()
@@ -330,7 +331,7 @@ def _coerce_rules(rules: Optional[Union[RuleConfig, Dict[str, Any]]]) -> RuleCon
     raise RuleConfigError("Parameter 'rules' must be a RuleConfig, dict, or None.")
 
 
-def _extract_applicant_id(applicant_data: Dict[str, Any]) -> str:
+def _extract_applicant_id(applicant_data: dict[str, Any]) -> str:
     """Extract a clean applicant identifier string without exposing PII."""
     raw_id = applicant_data.get("applicant_id")
     if raw_id is None or str(raw_id).strip() == "":
@@ -340,7 +341,7 @@ def _extract_applicant_id(applicant_data: Dict[str, Any]) -> str:
     return str(raw_id).strip()
 
 
-def _extract_business_name(applicant_data: Dict[str, Any], reasons: List[str]) -> Tuple[str, bool]:
+def _extract_business_name(applicant_data: dict[str, Any], reasons: list[str]) -> tuple[str, bool]:
     """Validate required business_name; return (display_name, needs_manual_review)."""
     raw_name = applicant_data.get("business_name")
     if not isinstance(raw_name, str) or not raw_name.strip():
@@ -349,7 +350,7 @@ def _extract_business_name(applicant_data: Dict[str, Any], reasons: List[str]) -
     return raw_name.strip(), False
 
 
-def _evaluate_fte(applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]) -> str:
+def _evaluate_fte(applicant_data: dict[str, Any], rules: RuleConfig, reasons: list[str]) -> str:
     """Evaluate Rule 1: Full-time employee count threshold (fail-closed)."""
     if "fte_count" not in applicant_data:
         reasons.append("Missing required field: 'fte_count'.")
@@ -367,7 +368,7 @@ def _evaluate_fte(applicant_data: Dict[str, Any], rules: RuleConfig, reasons: Li
 
 
 def _evaluate_gross_receipts(
-    applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]
+    applicant_data: dict[str, Any], rules: RuleConfig, reasons: list[str]
 ) -> str:
     """Evaluate Rule 2: Gross receipts cap (fail-closed)."""
     if "gross_receipts" not in applicant_data:
@@ -385,7 +386,7 @@ def _evaluate_gross_receipts(
     return OUTCOME_PASS
 
 
-def _evaluate_nys_registration(applicant_data: Dict[str, Any], reasons: List[str]) -> str:
+def _evaluate_nys_registration(applicant_data: dict[str, Any], reasons: list[str]) -> str:
     """Evaluate Rule 5: NYS business registration requirement (fail-closed)."""
     if "nys_registered_business" not in applicant_data:
         reasons.append("Missing required field: 'nys_registered_business'.")
@@ -403,8 +404,8 @@ def _evaluate_nys_registration(applicant_data: Dict[str, Any], reasons: List[str
 
 
 def _validate_expense_description(
-    expense: Dict[str, Any], index: int, reasons: List[str]
-) -> Tuple[str, bool]:
+    expense: dict[str, Any], index: int, reasons: list[str]
+) -> tuple[str, bool]:
     """Validate an expense item's description and return (display_label, is_valid)."""
     fallback = f"Expense #{index + 1}"
     if "description" not in expense:
@@ -418,11 +419,11 @@ def _validate_expense_description(
 
 
 def _validate_expense_date(
-    expense: Dict[str, Any],
+    expense: dict[str, Any],
     index: int,
     label: str,
     rules: RuleConfig,
-    reasons: List[str],
+    reasons: list[str],
 ) -> str:
     """Validate an expense item's date and return OUTCOME_PASS, OUTCOME_MANUAL_REVIEW, or OUTCOME_FAIL."""
     if "date" not in expense:
@@ -449,8 +450,8 @@ def _validate_single_expense(
     expense: Any,
     index: int,
     rules: RuleConfig,
-    reasons: List[str],
-) -> Tuple[float, bool, str]:
+    reasons: list[str],
+) -> tuple[float, bool, str]:
     """Validate one expense item; return (qualifying_amount, has_item_fail, date_outcome)."""
     if not isinstance(expense, dict):
         reasons.append(f"Expense at index {index} must be an object with 'amount' and 'date'.")
@@ -463,7 +464,7 @@ def _validate_single_expense(
     if "amount" not in expense:
         reasons.append(f"Expense '{desc}' (index {index}) is missing required field: 'amount'.")
         has_item_fail = True
-        valid_amount: Optional[float] = None
+        valid_amount: float | None = None
     elif not _is_valid_number(raw_amount, allow_zero=False):
         reasons.append(
             f"Expense '{desc}' (index {index}) field 'amount' ({raw_amount!r}) "
@@ -482,8 +483,8 @@ def _validate_single_expense(
 
 
 def _evaluate_expenses(
-    applicant_data: Dict[str, Any], rules: RuleConfig, reasons: List[str]
-) -> Tuple[float, str, str]:
+    applicant_data: dict[str, Any], rules: RuleConfig, reasons: list[str]
+) -> tuple[float, str, str]:
     """Evaluate Rules 3 & 4: Minimum qualifying expenses and expense date compliance."""
     if "expenses" not in applicant_data or not isinstance(applicant_data["expenses"], list):
         reasons.append("Missing or invalid required field 'expenses' (expected a list).")
@@ -528,7 +529,7 @@ def _evaluate_expenses(
     return qualifying_expenses, min_outcome, date_outcome
 
 
-def _resolve_status(rule_results: Dict[str, str], has_field_review_flag: bool) -> str:
+def _resolve_status(rule_results: dict[str, str], has_field_review_flag: bool) -> str:
     """Resolve final status with deterministic precedence: Denied > Manual Review > Approved."""
     outcomes = set(rule_results.values())
     if OUTCOME_FAIL in outcomes:
@@ -540,9 +541,9 @@ def _resolve_status(rule_results: Dict[str, str], has_field_review_flag: bool) -
 
 def validate_application(
     applicant_data: Any,
-    rules: Optional[Union[RuleConfig, Dict[str, Any]]] = None,
-    evaluated_at: Optional[datetime.datetime] = None,
-) -> Dict[str, Any]:
+    rules: RuleConfig | dict[str, Any] | None = None,
+    evaluated_at: datetime.datetime | None = None,
+) -> dict[str, Any]:
     """
     Evaluate an applicant record against statutory program compliance rules.
 
@@ -577,7 +578,7 @@ def validate_application(
             "evaluated_at_utc": timestamp_utc,
         }
 
-    reasons: List[str] = []
+    reasons: list[str] = []
     applicant_id = _extract_applicant_id(applicant_data)
     business_name, name_needs_review = _extract_business_name(applicant_data, reasons)
 
@@ -624,7 +625,7 @@ def load_applications(input_path):
 
 def evaluate_batch(
     applications,
-    rules: Optional[Union[RuleConfig, Dict[str, Any]]] = None,
+    rules: RuleConfig | dict[str, Any] | None = None,
 ):
     """Evaluate a sequence of applicant payloads and aggregate summary metrics."""
     active_rules = _coerce_rules(rules)
@@ -781,7 +782,7 @@ def load_application(file_path):
         return json.load(handle)
 
 
-def load_json_batch(file_path: Union[str, Path]) -> List[Any]:
+def load_json_batch(file_path: str | Path) -> list[Any]:
     """Load a batch of applications from a JSON array file."""
     path = Path(file_path)
     if not path.is_file():
@@ -796,7 +797,7 @@ def load_json_batch(file_path: Union[str, Path]) -> List[Any]:
     if not isinstance(data, list):
         raise BatchInputError("JSON batch file must contain a top-level JSON array.")
 
-    normalized: List[Any] = []
+    normalized: list[Any] = []
     for idx, record in enumerate(data, start=1):
         if isinstance(record, dict):
             item = dict(record)
@@ -808,7 +809,7 @@ def load_json_batch(file_path: Union[str, Path]) -> List[Any]:
     return normalized
 
 
-def _parse_csv_row_expense(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _parse_csv_row_expense(row: dict[str, Any]) -> dict[str, Any] | None:
     """Extract a single flat expense entry from a CSV row if any expense field is populated."""
     desc = (row.get("expense_description") or "").strip()
     raw_amount = (row.get("expense_amount") or "").strip()
@@ -849,9 +850,9 @@ def _coerce_csv_field(key: str, raw_value: str) -> Any:
     return raw_value
 
 
-def _build_csv_record(row: Dict[str, Any], applicant_id: str) -> Dict[str, Any]:
+def _build_csv_record(row: dict[str, Any], applicant_id: str) -> dict[str, Any]:
     """Create a base application dictionary from a CSV row, excluding sensitive PII fields."""
-    record: Dict[str, Any] = {"applicant_id": applicant_id}
+    record: dict[str, Any] = {"applicant_id": applicant_id}
     for key in ("business_name", "nys_registered_business", "fte_count", "gross_receipts"):
         if key in row and row[key] is not None and str(row[key]).strip() != "":
             record[key] = _coerce_csv_field(key, str(row[key]).strip())
@@ -863,7 +864,7 @@ def _build_csv_record(row: Dict[str, Any], applicant_id: str) -> Dict[str, Any]:
     return record
 
 
-def load_csv_batch(file_path: Union[str, Path]) -> List[Dict[str, Any]]:
+def load_csv_batch(file_path: str | Path) -> list[dict[str, Any]]:
     """
     Load a batch of applications from a flat CSV file.
 
@@ -879,8 +880,8 @@ def load_csv_batch(file_path: Union[str, Path]) -> List[Dict[str, Any]]:
             if not reader.fieldnames:
                 raise BatchInputError(f"CSV batch file '{path}' is empty or missing a header row.")
 
-            grouped: Dict[str, Dict[str, Any]] = {}
-            ordered_ids: List[str] = []
+            grouped: dict[str, dict[str, Any]] = {}
+            ordered_ids: list[str] = []
 
             for idx, row in enumerate(reader, start=1):
                 raw_id = (row.get("applicant_id") or row.get("id") or "").strip()
@@ -899,7 +900,7 @@ def load_csv_batch(file_path: Union[str, Path]) -> List[Dict[str, Any]]:
     return [grouped[app_id] for app_id in ordered_ids]
 
 
-def load_batch(file_path: Union[str, Path], file_format: str = "auto") -> List[Any]:
+def load_batch(file_path: str | Path, file_format: str = "auto") -> list[Any]:
     """Load a batch of applications from JSON or CSV."""
     path = Path(file_path)
     fmt = file_format.lower()
@@ -924,14 +925,14 @@ def load_batch(file_path: Union[str, Path], file_format: str = "auto") -> List[A
 
 def screen_batch(
     applications: Sequence[Any],
-    rules: Optional[Union[RuleConfig, Dict[str, Any]]] = None,
-) -> List[Dict[str, Any]]:
+    rules: RuleConfig | dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Validate every application in a batch without letting a single record crash the run."""
     active_rules = _coerce_rules(rules)
     return [validate_application(app, rules=active_rules) for app in applications]
 
 
-def summarize_decisions(decisions: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+def summarize_decisions(decisions: Sequence[dict[str, Any]]) -> dict[str, int]:
     """Count Approved, Denied, and Manual Review outcomes across a cohort."""
     counts = {
         STATUS_APPROVED: 0,
@@ -945,7 +946,7 @@ def summarize_decisions(decisions: Sequence[Dict[str, Any]]) -> Dict[str, int]:
     return counts
 
 
-def _decision_to_csv_row(decision: Dict[str, Any]) -> Dict[str, Any]:
+def _decision_to_csv_row(decision: dict[str, Any]) -> dict[str, Any]:
     """Flatten a decision dictionary into a structured audit CSV row."""
     rule_results = decision.get("rule_results", {})
     row = {
@@ -966,12 +967,12 @@ def _decision_to_csv_row(decision: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def export_audit_results(
-    decisions: Sequence[Dict[str, Any]],
-    output_dir: Union[str, Path],
+    decisions: Sequence[dict[str, Any]],
+    output_dir: str | Path,
     rules: RuleConfig,
-    input_file: Optional[Union[str, Path]] = None,
-    run_timestamp: Optional[datetime.datetime] = None,
-) -> Tuple[Path, Path]:
+    input_file: str | Path | None = None,
+    run_timestamp: datetime.datetime | None = None,
+) -> tuple[Path, Path]:
     """Write timestamped CSV and JSON audit exports and return (csv_path, json_path)."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1012,7 +1013,7 @@ def export_audit_results(
 
 
 def format_stdout_summary(
-    summary: Dict[str, int],
+    summary: dict[str, int],
     total_records: int,
     rules: RuleConfig,
     csv_path: Path,
@@ -1068,7 +1069,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for batch application screening and audit export."""
     parser = build_arg_parser()
     args = parser.parse_args(argv)
