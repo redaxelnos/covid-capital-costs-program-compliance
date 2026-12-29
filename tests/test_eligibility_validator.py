@@ -283,7 +283,21 @@ class TestInputValidation:
 
     @pytest.mark.parametrize(
         "bad_date",
-        ["2021/05/01", "2021-5-1", "2021-02-30", "not-a-date", 20210501, None],
+        [
+            "2021/05/01",
+            "2021-5-1",
+            "2021-02-30",
+            "2021-W01-1",
+            "2021-W1-01",
+            "20210501",
+            "\u0662\u0660\u0662\u0661-\u0660\u0665-\u0660\u0661",
+            "\uff12\uff10\uff12\uff11-\uff10\uff15-\uff10\uff11",
+            "+021-05-01",
+            "not-a-date",
+            20210501,
+            None,
+            datetime.datetime(2021, 5, 1, 12, 0),
+        ],
     )
     def test_malformed_expense_dates(self, bad_date):
         payload = make_valid_application(
@@ -293,6 +307,29 @@ class TestInputValidation:
         assert result["status"] == "Denied"
         assert result["calculated_eligible_expenses"] == 0.0
         assert any("YYYY-MM-DD" in reason for reason in result["reasons"])
+
+    def test_parse_iso_date_strict_ascii_and_type_guards(self):
+        expected = datetime.date(2021, 5, 1)
+        assert ev._parse_iso_date("2021-05-01") == expected
+        assert ev._parse_iso_date("  2021-05-01  ") == expected
+        assert ev._parse_iso_date(expected) is expected
+        assert ev._parse_iso_date(datetime.datetime(2021, 5, 1, 0, 0)) is None
+        for invalid in (
+            "2021-W01-1",
+            "2021-W1-01",
+            "2021-001",
+            "20210501",
+            "2021/05/01",
+            "2021-5-1",
+            "2021-02-30",
+            "2021-13-01",
+            "\u0662\u0660\u0662\u0661-\u0660\u0665-\u0660\u0661",
+            "\uff12\uff10\uff12\uff11-\uff10\uff15-\uff10\uff11",
+            "+021-05-01",
+            None,
+            20210501,
+        ):
+            assert ev._parse_iso_date(invalid) is None
 
     def test_empty_description_rejected(self):
         payload = make_valid_application(
