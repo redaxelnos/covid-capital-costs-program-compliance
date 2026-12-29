@@ -243,6 +243,7 @@ def test_ordered_heading_hierarchy_across_both_tabs():
         "Statutory Reason Codes / Notices",
     ]
     assert [s.value for s in at.tabs[1].subheader] == [
+        "Regional Compliance Summary",
         "County-Level Compliance Summary",
         "Evaluated Applications & Audit Report Export",
     ]
