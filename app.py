@@ -203,7 +203,7 @@ def _render_expense_rows_editor() -> pd.DataFrame:
             key=f"remove_expense_{row_id}",
             on_click=_remove_expense_row,
             args=(row_id,),
-            use_container_width=True,
+            width="stretch",
         )
 
         row["description"] = description
@@ -367,14 +367,14 @@ def render_single_applicant_tab() -> None:
         data=build_audit_report_csv(single_results_df),
         file_name="single_applicant_audit_report.csv",
         mime="text/csv",
-        use_container_width=True,
+        width="stretch",
     )
     dl_col2.download_button(
         label="Download Single Audit Report (JSON)",
         data=build_audit_report_json(single_results_df),
         file_name="single_applicant_audit_report.json",
         mime="application/json",
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -680,12 +680,12 @@ def _render_batch_charts(
     )
 
     chart_col1, chart_col2 = st.columns(2)
-    chart_col1.plotly_chart(fig_status, use_container_width=True)
+    chart_col1.plotly_chart(fig_status, width="stretch")
     chart_col1.caption(_build_status_chart_summary(results_df, county_summary))
-    chart_col2.plotly_chart(fig_eligible, use_container_width=True)
+    chart_col2.plotly_chart(fig_eligible, width="stretch")
     chart_col2.caption(_build_eligible_chart_summary(county_summary))
 
-    st.plotly_chart(fig_region, use_container_width=True)
+    st.plotly_chart(fig_region, width="stretch")
     st.caption(_build_region_chart_summary(region_summary))
 
 
@@ -702,7 +702,7 @@ def _render_batch_audit_export(
     if cached_export is None and st.button(
         "Prepare Audit Reports (CSV & JSON)",
         key="prepare_batch_audit_reports",
-        use_container_width=True,
+        width="stretch",
     ):
         cached_export = {
             "signature": export_signature,
@@ -718,14 +718,14 @@ def _render_batch_audit_export(
             data=cached_export["csv"],
             file_name="compliance_audit_report.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
         )
         dl2.download_button(
             label="Download Audit Report (JSON)",
             data=cached_export["json"],
             file_name="compliance_audit_report.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
         )
 
 
@@ -775,7 +775,7 @@ def render_batch_analysis_tab() -> None:
     st.subheader("County-Level Compliance Summary")
     st.dataframe(
         county_summary,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "county": "County",
@@ -819,7 +819,7 @@ def render_batch_analysis_tab() -> None:
     ]
     st.dataframe(
         filtered_df[display_cols],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "gross_receipts": st.column_config.NumberColumn("Gross Receipts", format="$%,.2f"),
